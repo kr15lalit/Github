@@ -216,7 +216,7 @@
     const head = `<thead><tr class="groups">${groupRow}</tr><tr class="cols">${cols.map((c) => `<th class="${thCls(c)}" ${stickyStyle(c)} ${c.sort ? `data-sort="${c.k}" tabindex="0" aria-sort="${state.sort.key === c.k ? (state.sort.dir > 0 ? "ascending" : "descending") : "none"}"` : ""} ${c.help ? `title="${esc(c.help)}"` : ""}>${c.sort ? `<span class="arrow">${state.sort.key === c.k ? (state.sort.dir > 0 ? "↑" : "↓") : "⇅"}</span>` : ""}${esc(val(c.label))}${c.sub ? `<span class="sub">${esc(val(c.sub))}</span>` : ""}</th>`).join("")}</tr></thead>`;
     const body = rows.slice(0, state.limit).map((r, i) => `<tr>${cols.map((c) => `<td class="${c.cls || ""} ${c.sticky ? "sticky" : ""} ${c.last ? "sticky-last" : ""}" ${stickyStyle(c)}>${c.render(r, i)}</td>`).join("")}</tr>`).join("");
     $("#grid").innerHTML = head + `<tbody>${body || `<tr><td class="l" colspan="${cols.length}" style="height:80px;color:var(--muted)">No stocks match these filters. Try removing a scan or widening a range.</td></tr>`}</tbody>`;
-    $("#metaLeft").innerHTML = `${D.fmtISO(data.session)}${provBadge()} · <b>${rows.length}</b> stocks match${data.source === "demo" ? ` <span class="demo-flag" title="No data/*.json found — showing synthetic values. Run pipeline/build_data.py.">DEMO DATA</span>` : ""}`;
+    $("#metaLeft").innerHTML = `${asOfHtml()} · <b>${rows.length}</b> stocks match${data.source === "demo" ? ` <span class="demo-flag" title="No data/*.json found — showing synthetic values. Run pipeline/build_data.py.">DEMO DATA</span>` : ""}`;
     $("#metaRight").innerHTML = `Active sort: <b>${esc(val(COLS.find((c) => c.k === state.sort.key)?.label))} ${state.sort.dir > 0 ? "asc" : "desc"}</b>`;
     $("#showing").textContent = `Showing ${Math.min(state.limit, rows.length)} of ${rows.length}`;
     $("#moreBtn").hidden = rows.length <= state.limit;
@@ -244,6 +244,10 @@
     { k: "adv", label: "Adv / Dec", cls: "c" }, { k: "turn", label: "Turnover share" }, { k: "cmf", label: "CMF (avg)" }, { k: "bo", label: "Breakouts" }, { k: "leaders", label: "Leaders by RS", cls: "l" },
   ];
   let sectorSort = { key: "rank", dir: 1 };
+  function asOfHtml() {
+    const a = D.asOf(data);
+    return `<span title="Every figure is from this day's market close">${esc(a.close)}</span>${provBadge()}${a.updated ? ` · <span class="meta-upd">${esc(a.updated)}</span>` : ""}`;
+  }
   function provBadge() {
     return data.provisional ? ` <span class="demo-flag" title="Yahoo hasn't published the official daily bar for ${esc(data.provisional.date)} yet, so it was built from hourly data. Closes may differ slightly from the official close and volume is incomplete. It is replaced automatically on the next refresh.">PROVISIONAL</span>` : "";
   }
@@ -256,7 +260,7 @@
       <td>${pill(+s.chg.toFixed(2))}</td><td><span class="pill ${rankCls(s.rs)}">${nf(s.rs, 0)}</span></td><td>${bar(s.e20, "var(--pos)")}</td><td>${bar(s.e200, "var(--brand)")}</td>
       <td class="c"><span class="pos">${s.adv}</span> / <span class="neg">${s.dec}</span></td><td>${nf(s.turn)}%</td><td class="${cls(s.cmf)}">${nf(s.cmf, 2)}</td><td>${s.bo}</td>
       <td class="l">${s.leaders.map((t) => `<button class="chip" data-open="${esc(t)}" style="height:22px">${esc(t)}</button>`).join(" ")}</td></tr>`).join("")}</tbody>`;
-    $("#metaLeft").innerHTML = `${D.fmtISO(data.session)}${provBadge()} · <b>${rows.length}</b> sectors${data.source === "demo" ? ` <span class="demo-flag">DEMO DATA</span>` : ""}`;
+    $("#metaLeft").innerHTML = `${asOfHtml()} · <b>${rows.length}</b> sectors${data.source === "demo" ? ` <span class="demo-flag">DEMO DATA</span>` : ""}`;
     $("#metaRight").textContent = "Click a sector to screen its stocks";
     $("#showing").textContent = ""; $("#moreBtn").hidden = true;
     $("#activeFilters").innerHTML = "";

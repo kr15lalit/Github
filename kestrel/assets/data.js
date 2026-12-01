@@ -575,5 +575,19 @@ ALAB|Astera Labs|Semiconductors|SC`;
   }
 
   window.Kestrel = window.Kestrel || {};
-  window.Kestrel.data = { load, fmtShort, fmtISO, round };
+  /** What a dataset covers and when it was built, e.g.
+   *  { close: "Close of 30 Nov 2026 (3:30 pm IST)", updated: "updated 1 Dec, 11:20 am IST" }.
+   *  Every number is from that day's market close (never pre-market or mid-session). */
+  function asOf(d) {
+    const day = d.session.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    const close = d.market === "US" ? "4:00 pm ET" : "3:30 pm IST";
+    let updated = "";
+    const g = d.generated ? new Date(d.generated) : null;
+    if (g && !isNaN(g)) {
+      updated = "updated " + g.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).replace(/\b(am|pm)\b/i, (m) => m.toLowerCase()) + " IST";
+    }
+    return { close: `Close of ${day} (${close})`, day, updated };
+  }
+
+  window.Kestrel.data = { load, fmtShort, fmtISO, round, asOf };
 })();

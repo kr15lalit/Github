@@ -149,9 +149,9 @@
     const d = await D.load("IN", "daily");
     addPool(d, "IN");
     const b = Object.fromEntries(d.breadth.map((x) => [x.key, x]));
-    const sess = d.session.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-    $("#sessionLbl").textContent = (d.source === "demo" ? "Demo data · " : "Data as of ") + sess + (d.provisional ? " (provisional)" : "");
-    $("#sessionLbl2").textContent = sess;
+    const asOf = D.asOf(d);
+    $("#sessionLbl").textContent = (d.source === "demo" ? "Demo data · " : "") + asOf.close + (d.provisional ? " · provisional" : "") + (asOf.updated ? " · " + asOf.updated : "");
+    $("#sessionLbl2").textContent = asOf.close;
     $("#stStocks").textContent = d.rows.length;
     $("#stBo").textContent = d.rows.filter((r) => r.bo).length;
     [["m1", "e20"], ["m2", "e200"], ["m3", "rsi60"]].forEach(([id, k]) => {
