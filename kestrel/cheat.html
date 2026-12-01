@@ -109,7 +109,8 @@
     catch (e) { $("#verdict").innerHTML = '<p class="warn">Couldn\'t load market data. Please refresh.</p>'; return; }
     const session = daily.session;
     const isPrivate = await fetch("data/private.json", { cache: "no-store" }).then((r) => r.ok).catch(() => false);
-    $("#cfDate").textContent = "Data to " + session.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) + (daily.provisional ? " (provisional)" : "") + (daily.source === "demo" ? " · DEMO DATA" : "");
+    const asOf = D.asOf(daily);
+    $("#cfDate").textContent = asOf.close + (daily.provisional ? " · provisional" : "") + (asOf.updated ? " · " + asOf.updated : "") + (daily.source === "demo" ? " · DEMO DATA" : "");
     const wk = new Map((weekly ? weekly.rows : []).map((r) => [r.ticker, r]));
 
     // ---------- Intraday confirmations (written by pipeline/intraday.py) ----------
