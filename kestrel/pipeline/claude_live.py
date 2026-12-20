@@ -168,7 +168,7 @@ def earn_days(r, today):
 
 
 def finish(checks):
-    return sum(1 for _, ok in checks if ok), len(checks), [c for c, ok in checks if not ok]
+    return sum(1 for _, ok in checks if ok), len(checks), [c for c, ok in checks if not ok], [c for c, _ in checks]
 
 
 # ------------------------------------------------------------------------------ intraday
@@ -205,7 +205,7 @@ def intraday_picks(rows, stats, now, market, strong):
         else:
             continue
         ed = earn_days(r, now.date())
-        n, of, failed = finish([
+        n, of, failed, names = finish([
             ("RS 80+", (r.get("rs") or 0) >= 80),
             ("Sector in today's top 5", r["sector"] in strong),
             ("Volume 2x+ normal for this time", s["rvol"] >= 2),
@@ -214,7 +214,7 @@ def intraday_picks(rows, stats, now, market, strong):
             ("Risk 1.5% or less", risk / entry * 100 <= 1.5),
         ])
         out.append({**base_card(r, strong), "mode": "intraday", "status": status, "note": note,
-                    "score": n, "of": of, "failed": failed,
+                    "score": n, "of": of, "failed": failed, "checks": names,
                     "warn": [f"Results in {ed} day(s)"] if ed is not None and 0 <= ed <= 1 else [],
                     "price": r2(s["last"]), "chg": round(chg, 2), "rvol": s["rvol"], "vwap": r2(s["vwap"]),
                     "entry": entry, "stop": stop, "maxBuy": max_buy, "t1": r2(entry + risk), "t2": r2(entry + 2 * risk),
@@ -249,7 +249,7 @@ def btst_picks(rows, stats, now, market, strong):
         risk = entry - stop
         if risk <= 0 or risk / entry * 100 > 4:
             continue
-        n, of, failed = finish([
+        n, of, failed, names = finish([
             ("Closing near the day's high (top 10%)", loc >= 0.9),
             ("At a 20-day high", s["high"] >= s["hi20"]),
             ("Volume 2x+ normal for this time", s["rvol"] >= 2),
@@ -261,7 +261,7 @@ def btst_picks(rows, stats, now, market, strong):
         out.append({**base_card(r, strong), "mode": "btst", "status": "ready" if final else "early",
                     "note": ("Buy in the last 15 minutes, up to ₹{:,.2f}".format(tick_dn(entry * 1.005)) if final
                              else "Early look: confirm at the 3:20 PM update before buying"),
-                    "score": n, "of": of, "failed": failed, "warn": [],
+                    "score": n, "of": of, "failed": failed, "checks": names, "warn": [],
                     "price": entry, "chg": round(chg, 2), "rvol": s["rvol"], "vwap": r2(s["vwap"]),
                     "entry": entry, "stop": stop, "maxBuy": tick_dn(entry * 1.005),
                     "t1": r2(entry + risk), "t2": r2(entry + 2 * risk), "riskPct": round(risk / entry * 100, 2),
@@ -294,7 +294,7 @@ def swing_score(r, kind, lv, v, strong, session):
     ed = None
     if r.get("nextEarn"):
         ed = (pd.Timestamp(r["nextEarn"]) - pd.Timestamp(session)).days
-    n, of, failed = finish([
+    n, of, failed, names = finish([
         ("Market: above 200 EMA ≥ 50% and rising", v["e200"] >= 50 and v["e200d"] >= 0),
         ("Sector in today's top 5", r["sector"] in strong),
         ("Stage 2 score 6–7", r["stage2"] >= 6),
@@ -316,7 +316,7 @@ def swing_score(r, kind, lv, v, strong, session):
         warn.append(f"52-week high ₹{lv['hi52']:,.2f} sits before target 1")
     if lv and lv["gapPct"] > 2:
         warn.append(f"Trigger is {lv['gapPct']:.1f}% above the close (sold off from the high)")
-    return n, of, failed, warn
+    return n, of, failed, warn, names
 
 
 ORDER = {"confirmed": 0, "ready": 0, "triggered": 1, "early": 1, "watching": 2, "eod": 3, "invalidated": 4}
@@ -327,14 +327,15 @@ def positional_picks(cands, bars, data, now, live, market, v, strong, session):
     for kind, rows in cands.items():
         for r in rows:
             lv = levels(r, kind, bars.get(r["ticker"]))
-            n, of, failed, warn = swing_score(r, kind, lv, v, strong, session)
-            opt = {"kind": kind, "score": n, "failed": failed, "warn": warn}
+            n, of, failed, warn, names = swing_score(r, kind, lv, v, strong, session)
+            opt = {"kind": kind, "score": n, "failed": failed, "checks": names, "warn": warn}
             if lv:
                 opt.update({k: lv[k] for k in ("entry", "stop", "maxBuy", "t1", "t2", "riskPct", "basis")})
                 df = data.get(r["ticker"] + ".NS")
                 if live and df is not None:
                     ev = intraday.evaluate(df, lv, kind, now, bool(market.get("paused")))
-                    opt.update({"status": ev["status"], "note": ev.get("note"), "at": ev.get("at"), "final": ev.get("final")})
+                    opt.update({"status": ev["status"], "note": ev.get("note"), "at": ev.get("at"), "final": ev.get("final"),
+                                "close30": ev.get("close30")})
                 else:
                     opt.update({"status": "eod", "note": "Levels for the next session"})
             else:
@@ -456,12 +457,185 @@ def manage(p, data, bars, now):
             "state": state, "action": action}
 
 
+
+# ------------------------------------------------------------------------------ journal
+# Every actionable recommendation is logged once ("open" collection) and scored against real prices
+# by later runs. When its window ends it moves, with its outcome, to the permanent "recs" collection.
+#   intraday   : logged when it is in the buy zone; fill = price then; window = the same day to 3:15 PM
+#   btst       : logged at the final (3 PM+) list; fill = price then; window = the next trading day to 3:15 PM
+#   positional : logged when a 30-min close confirms it; fill = that close; window = 20 trading days
+# Fixed-target result: stop first = -1R, target 2 first = +2R/+3R, else exit at the window's last close.
+# Trailing result: same trailing-stop rules as "My trades", no fixed target.
+WINDOW_DAYS = 20
+
+
+def load_docs(folder):
+    out = {}
+    if folder:
+        for f in sorted(Path(folder).glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(d, dict):
+                out[f.stem] = d
+    return out
+
+
+def new_recs(intra, btst, pos, now, v, market, known):
+    out = {}
+
+    def add(c, o, mode, fill, kind=None):
+        rid = f"{now:%Y-%m-%d}_{mode}_{c['t']}" + (f"_{kind}" if kind else "")
+        if rid in known or rid in out or fill is None or o.get("stop") is None or fill <= o["stop"]:
+            return
+        out[rid] = {"id": rid, "date": str(now.date()), "time": now.strftime("%H:%M"), "at": now.isoformat(timespec="minutes"),
+                    "mode": mode, "kind": kind, "t": c["t"], "name": c["name"], "sector": c["sector"], "cap": c["cap"],
+                    "rs": c.get("rs"), "strong": c.get("strong"), "fill": r2(fill), "entry": o["entry"], "stop": o["stop"],
+                    "t1": o["t1"], "t2": o["t2"], "riskPct": round((fill - o["stop"]) / fill * 100, 2),
+                    "score": o["score"], "of": c.get("of") or 10, "failed": o.get("failed", []), "checks": o.get("checks", []),
+                    "rvol": c.get("rvol"), "chg": c.get("chg"), "mood": v["mood"], "niftyChg": market.get("chg")}
+    for c in intra:
+        if c["status"] == "ready":
+            add(c, c, "intraday", max(c["entry"], c["price"]))
+    if now.time() >= dtime(15, 0):
+        for c in btst:
+            if c["status"] == "ready":
+                add(c, c, "btst", c["entry"])
+    for c in pos:
+        for o in c["options"]:
+            if o["status"] == "confirmed" and o.get("entry"):
+                add(c, o, "positional", o.get("close30") or o["entry"], o["kind"])
+    return out
+
+
+def rec_path(rec, data, bars, now):
+    """Price path after the signal: ([(ts, open, high, low, close, new_day)], atr, window_complete)."""
+    at = pd.Timestamp(rec["at"])
+    at = at.tz_convert(IST) if at.tzinfo else at.tz_localize(IST)
+    df = data.get(rec["t"] + ".NS")
+    done = completed_15m(df, now) if df is not None else None
+    end_ok = lambda d: now.date() > d or now.time() >= dtime(15, 15)
+    if rec["mode"] in ("intraday", "btst"):
+        if done is None:
+            return [], None, False
+        hist = done[done.index < at].tail(60)
+        k_atr = atr(list(hist["High"]), list(hist["Low"]), list(hist["Close"]), 50) if len(hist) > 20 else None
+        after = done[done.index >= at]
+        if rec["mode"] == "intraday":
+            day = at.date()
+        else:
+            later = sorted({d for d in after.index.date if d > at.date()})
+            if not later:
+                return [], k_atr, False
+            day = later[0]
+        win = after[(after.index.date == day) & (after.index.time < dtime(15, 15))]
+        seq, prev = [], None
+        for ts, x in win.iterrows():
+            seq.append((ts, float(x["Open"]), float(x["High"]), float(x["Low"]), float(x["Close"]), ts.date() != (prev or at.date())))
+            prev = ts.date()
+        return seq, k_atr, end_ok(day)
+    b = bars.get(rec["t"])
+    rows = [(pd.Timestamp(d).date(), o, h, l, c) for d, o, h, l, c in zip(b["t"], b["o"], b["h"], b["l"], b["c"])] if b else []
+    if done is not None:
+        for d, x in daily_from_15m(done).iterrows():
+            if not rows or d.date() > rows[-1][0]:
+                rows.append((d.date(), float(x["Open"]), float(x["High"]), float(x["Low"]), float(x["Close"])))
+    hist = [x for x in rows if x[0] < at.date()]
+    k_atr = atr([x[2] for x in hist], [x[3] for x in hist], [x[4] for x in hist]) if len(hist) > 15 else None
+    seq = []
+    if done is not None:                                  # rest of the signal day, on 15-minute bars
+        for ts, x in done[(done.index >= at) & (done.index.date == at.date())].iterrows():
+            seq.append((ts, float(x["Open"]), float(x["High"]), float(x["Low"]), float(x["Close"]), False))
+    later = [x for x in rows if x[0] > at.date()][:WINDOW_DAYS]
+    for d, o, h, l, c in later:
+        seq.append((pd.Timestamp(d, tz=IST), o, h, l, c, True))
+    return seq, k_atr, len(later) >= WINDOW_DAYS and end_ok(later[-1][0])
+
+
+def score_rec(rec, data, bars, now):
+    seq, k_atr, complete = rec_path(rec, data, bars, now)
+    fill, stop, t2 = rec["fill"], rec["stop"], rec["t2"]
+    R = fill - stop
+    fixed = trail_x = None
+    trail, hh, hi_all, lo_all, hit1, last = stop, fill, fill, fill, False, None
+    k = TRAIL_K[rec["mode"]]
+    for ts, o, h, l, c, new_day in seq:
+        if fixed is None:
+            if new_day and o <= stop:
+                fixed = ("stop", o, ts)
+            elif new_day and o >= t2:
+                fixed = ("target", o, ts)
+            elif l <= stop:
+                fixed = ("stop", stop, ts)                 # stop and target in one bar: assume the stop
+            elif h >= t2:
+                fixed = ("target", t2, ts)
+            else:
+                hit1 = hit1 or h >= rec["t1"]
+        if trail_x is None:
+            if new_day and o <= trail:
+                trail_x = (o, ts)
+            elif l <= trail:
+                trail_x = (trail, ts)
+            else:
+                hh = max(hh, h)
+                g = (hh - fill) / R
+                if g >= 1:
+                    trail = max(trail, fill)
+                if g >= 1.5 and k_atr:
+                    trail = max(trail, tick_dn(hh - k * k_atr))
+        hi_all, lo_all, last = max(hi_all, h), min(lo_all, l), (c, ts)
+        if fixed and trail_x:
+            break
+    done_now = bool(fixed and trail_x) or complete
+    at_day = str(pd.Timestamp(rec["at"]).date())
+    if not done_now or (str(now.date()) == at_day and now.time() < dtime(15, 0)):
+        return None, {"nowR": round((last[0] - fill) / R, 2) if last else None, "hitT1": hit1,
+                      "last": r2(last[0]) if last else None}
+    if last is None:
+        return {"result": "nodata", "R": 0, "trailR": 0}, None
+    fixed = fixed or ("time", last[0], last[1])
+    trail_x = trail_x or (last[0], last[1])
+    fmt = "%Y-%m-%d %H:%M" if rec["mode"] != "positional" else "%Y-%m-%d"
+    return {"result": fixed[0], "exit": r2(fixed[1]), "exitAt": fixed[2].strftime(fmt), "R": round((fixed[1] - fill) / R, 2),
+            "trailExit": r2(trail_x[0]), "trailR": round((trail_x[0] - fill) / R, 2), "hitT1": hit1,
+            "mfeR": round((hi_all - fill) / R, 2), "maeR": round((lo_all - fill) / R, 2),
+            "closedOn": str(now.date())}, None
+
+
+def write_batches(folder, writes):
+    folder = Path(folder)
+    (folder / "d").mkdir(parents=True, exist_ok=True)
+    ops = []
+    for op, coll, doc_id, body in writes:
+        e = {"op": op, "collection": coll, "doc_id": doc_id}
+        if op == "set":
+            if isinstance(body, str):
+                e["file_path"] = body
+            else:
+                f = folder / "d" / f"{coll}__{doc_id}.json"
+                f.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+                e["file_path"] = str(f)
+        else:
+            e["if_version"] = 1                            # journal and snapshot documents are never edited
+        ops.append(e)
+    files = []
+    for i in range(0, len(ops), 40):
+        f = folder / f"batch_{i // 40 + 1}.json"
+        f.write_text(json.dumps(ops[i:i + 40], ensure_ascii=False), encoding="utf-8")
+        files.append(str(f))
+    return files
+
+
 # ---------------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
     ap.add_argument("--positions", help="folder of position JSON files saved from the page")
     ap.add_argument("--force", action="store_true", help="write an end-of-day snapshot even outside market hours")
+    ap.add_argument("--open", help="folder of open journal entries saved from the page's \"open\" collection")
+    ap.add_argument("--snaps", help="folder of current snapshot documents (older ones are deleted after this run)")
+    ap.add_argument("--writes", help="folder for the database write batches (batch_N.json) to apply after an OK")
     ap.add_argument("--now", help='replay as of an IST time, e.g. "2026-12-18 14:20" (testing)')
     a = ap.parse_args()
 
@@ -487,10 +661,12 @@ def main():
     cands = intraday.candidates(rows)
     fo = [r for r in rows if r.get("fo") and r.get("series", "EQ") == "EQ"]
     positions = load_positions(a.positions)
+    open_recs = load_docs(a.open)
 
     swing_t = sorted({r["ticker"] for k in cands for r in cands[k]})
     pos_t = sorted({str(p["t"]).upper().strip() for p in positions})
-    need_bars = sorted(set(swing_t) | {t for p in positions if p.get("mode") == "positional" for t in [str(p["t"]).upper().strip()]})
+    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t")})
+    need_bars = sorted(set(swing_t) | set(rec_t) | {str(p["t"]).upper().strip() for p in positions if p.get("mode") == "positional"})
 
     def get_bars(t):
         try:
@@ -501,8 +677,8 @@ def main():
         bars = dict(ex.map(get_bars, need_bars))
 
     data, market = {}, {}
-    if in_hours or positions:
-        syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t} | {"^NSEI"})
+    if in_hours or positions or open_recs:
+        syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t + rec_t} | {"^NSEI"})
         data = intraday.fetch_15m(syms)
         market = market_check(data.get("^NSEI"), now)
         if in_hours and not market and now.time() >= dtime(9, 50) and not a.force:
@@ -522,6 +698,26 @@ def main():
     pos = positional_picks(cands, bars, data, now, swing_live, market, v, strong, session)
     trades = [manage(p, data, bars, now) for p in positions] if data else []
 
+    # journal: log new recommendations, score open ones, close those whose window has ended
+    fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs)) if live else {}
+    writes, journal, closed = [], [], []
+    for rid, rec in sorted(open_recs.items()):
+        if not data:
+            journal.append({**rec, "id": rid})
+            continue
+        try:
+            outcome, progress = score_rec({**rec, "id": rid}, data, bars, now)
+        except Exception as e:                                 # never let one bad entry block the run
+            outcome, progress = None, {"note": f"scoring error: {e}"}
+        if outcome:
+            closed.append(rid)
+            writes += [("set", "recs", rid, {**rec, "id": rid, **outcome}), ("delete", "open", rid, None)]
+        else:
+            journal.append({**rec, "id": rid, **(progress or {})})
+    for rid, rec in fresh.items():
+        writes.append(("set", "open", rid, rec))
+        journal.append(rec)
+
     counts = {"intraday": len(intra), "btst": len(btst), "positional": len(pos), "trades": len(trades),
               "confirmed": sum(1 for c in pos if c["status"] == "confirmed")}
     doc = {
@@ -530,10 +726,20 @@ def main():
         "nifty": market, "verdict": v, "sectors": [{k: s[k] for k in ("name", "n", "rs", "p20")} for s in secs],
         "notes": notes, "counts": counts,
         "intraday": intra, "btst": btst, "positional": pos, "trades": {x["id"]: x for x in trades},
+        "journal": [{k: x for k, x in j.items() if k != "checks"} for j in journal],
     }
+    for c in intra + btst:                                     # check names live in the journal, not the snapshot
+        c.pop("checks", None)
+    for c in pos:
+        for o in c["options"]:
+            o.pop("checks", None)
     Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     doc_id = now.strftime("%Y-%m-%d_%H%M")
-    print(f"OK {doc_id} {doc['mode']} · {counts} · {Path(a.out).stat().st_size // 1024} KB")
+    old_snaps = [d for d in load_docs(a.snaps) if d != doc_id]
+    writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + writes + [("delete", "snaps", d, None) for d in old_snaps]
+    files = write_batches(a.writes, writes) if a.writes else []
+    print(f"OK {doc_id} {doc['mode']} · {counts} · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
+          f" · {Path(a.out).stat().st_size // 1024} KB · batches: {' '.join(files) or 'none'}")
 
 
 if __name__ == "__main__":
