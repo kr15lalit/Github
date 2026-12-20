@@ -32,14 +32,17 @@ kestrel/
 
 | Area | What it does |
 |---|---|
-| **Market health** | 7 breadth gauges (A/D, % above 20/200 EMA, RSI>60, above pivot, near 52W high, recent breakouts), each with a 60-bar history chart |
-| **Results table** | 28 columns in groups: price & volume, EMAs, pivots, breakouts, relative strength, earnings reaction, liquidity, notes. Sticky ticker column, sort by any column |
-| **Recommended scans** | EMAs aligned, EMAs converging, RSI > MA, base breakouts, crossed pivot, IPOs, fractal breakout, Darvas box, Stage 2 (6+/7), RS leaders. They stack |
-| **Custom filters** | Price, change, RSI, volume spike, distance from 52W high and 20 EMA, Stage 2, RS, turnover, EMA position, recent cross, upcoming earnings |
-| **Sectors view** | Sectors ranked by RS and trend participation, with advance/decline, turnover share, CMF, breakout count and RS leaders |
+| **Market health** | 7 breadth gauges (A/D, % above 20/200 EMA, RSI>60, above pivot, near 52W high, recent breakouts), each with a 60-bar history chart, also split by large / mid / small / micro cap |
+| **Results table** | 40+ columns in groups: company (market cap in ₹ Cr / $ B, Nifty index, F&O and BE tags), price & volume, gain since a chosen date, EMAs, pivots, breakouts (gain, volume, candle %, volume dry-up), candlestick patterns, relative strength, earnings reaction, liquidity, additional (avg volume 5/20, 200 EMA slope, RS slope, bars since RSI>MA), watchlist performance, notes. Sticky ticker column, sort by any column, Excel export |
+| **Display settings** | Change period (1D/1W/1M), "% from" EMA (10/20/50/200), EMA cross pair (5×20 … 50×200), volume-spike window (3–30 bars), gain-since date |
+| **Recommended scans** | EMAs aligned, EMAs converging, RSI > MA, base breakouts, crossed pivot, IPOs, fractal breakout, Darvas box, Stage 2 (6+/7), RS leaders, Breakout Hold (high-volume breakout candle then a tight hold, daily and weekly), earnings winners (+5% around results). They stack. The home page shows live counts for each |
+| **Custom filters** | Price, change, RSI, volume spike, distance from 52W high and the chosen EMA, Stage 2, RS (now and at T-30/T-15/T-5), turnover, market cap, segment (F&O only / exclude F&O / exclude BE), RSI crossed above its MA within N bars, candlestick patterns, EMA position, recent cross, upcoming earnings, avoid earnings in 7 days, only stocks with notes. Multi-select market cap and sector |
+| **Sectors view** | Sectors ranked by RS and trend participation, with advance/decline, turnover share, CMF, breakout count and RS leaders. Plus dashboards: 15-session money-flow heatmaps (A/D net turnover, turnover vs 9-day average), CMF heatmap (today / 1W / 2W / 1M with trend) and an RS-leadership chart (sector RS now vs 5 bars ago) |
 | **Kestrel Eye** | RS rank vs. RS change map (leading / weakening / lagging / improving) of your current screen |
-| **Interactive chart** | Click any ticker: candlesticks or line, daily/weekly, 3M–All ranges, EMA 20/50/200, volume, RSI pane, 52W-high line, breakout and earnings markers, zoom/pan, ← → to flip through your results. Built with TradingView's open-source Lightweight Charts |
-| **Your data** | 3 named watchlists, per-stock notes and saved filter templates, kept in browser storage, with backup/restore to a JSON file |
+| **Interactive chart** | Click any ticker: candlesticks or line, daily/weekly, 3M–All ranges, EMA 20/50/200, volume, RSI pane, 52W-high line, breakout and earnings markers, stepped pivots (R1/PP/S1), Darvas boxes, drawing tools (trend line, horizontal line, rectangle, text, eraser, undo, clear; saved per stock and timeframe), copy chart as image, zoom/pan, ← → to flip through your results. Index tiles open index charts. Built with TradingView's open-source Lightweight Charts |
+| **Your data** | 3 named watchlists (with date added and % since added, share links, Excel export and CSV/Excel import), per-stock notes and saved filter templates, kept in browser storage, with backup/restore to a JSON file |
+| **Holdings health check** | Check a watchlist, typed tickers or a broker holdings file (CSV/Excel, read in the browser only) against 7 trend rules, labelled Healthy / Mixed / Weak |
+| **Feedback** | "Send feedback" opens a pre-filled GitHub issue; nothing is sent from the page itself |
 | **Cheat Filter** (`cheat.html`) | Runs the swing playbook automatically: green/yellow/red market verdict (with a warning gate when the market is unsuitable), top-5 strong sectors, and the pullback and breakout setups that match the rules, each scored on the 10-point checklist. **Public site:** matches, scores and warnings only, with no trade levels. **Private copy** (`pipeline/private_live.py`): adds rule-based entry, stop, 2x/3x targets, quantity, order instructions and intraday confirmations |
 | **AI analysis** | "✨ AI analysis" button in every stock popup. Shows a Gemini-written chart read (trend, setup, volume/momentum, key levels, risks, what to watch) when available, otherwise Kestrel's rule-based read. Pre-generated nightly, so it's instant and costs nothing per click |
 | **Sharing** | "Share active filters" copies a link that reproduces the exact screen. "Copy tickers" exports in TradingView format |
@@ -54,6 +57,9 @@ kestrel/
 - **RS rank (1–99)**: percentile of the weighted 3/6/12-month return (40/30/30), recomputed at T-30/T-15/T-5/T0.
 - **Darvas**: a close above a tight 20-bar box (<15% tall) while within 10% of the 52W high. **Fractal**: a close above the latest Bill Williams up-fractal.
 - **Earnings reaction**: % move the day before, the day of and the day after the last results date.
+- **Breakout Hold**: a candle up ≥5% on ≥2x its 20-bar average volume in the last 6 bars, at least 2 bars after it that close between its open and 5% above its close, latest bar up ≤5%, price ≥75% of the 52W high and above the 10/20/50 EMAs and the daily and weekly pivots.
+- **Market cap**: last close × shares outstanding (Yahoo, refreshed every 30 days by `update_universe.py`). F&O membership comes from NSE's F&O lot-size list; index membership from niftyindices.com.
+- **Sector flows** (`data/<MKT>-sectors.json`): per session, A/D net turnover = (turnover of advancers − decliners) ÷ sector turnover; relative turnover = turnover ÷ average of the 9 prior sessions; CMF averaged across the sector's stocks. `data/<MKT>-closes.json` holds a year of daily closes for "gain since date".
 - A bar from today is dropped until that market has closed, so a mid-session run never sees a half-finished day.
 
 ## AI analysis (free)

@@ -213,7 +213,71 @@ def fetch_earnings(symbol: str):
 
 
 # ----------------------------------------------------------------------- per-stock math
-def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, earn):
+CROSS_PAIRS = [(5, 20), (9, 20), (10, 20), (10, 50), (20, 50), (20, 100), (20, 200), (50, 200)]
+VOL_WINDOWS = [3, 5, 7, 9, 10, 14, 20, 30]
+
+
+def candle_patterns(o, h, l, c):
+    """Candlestick patterns on the latest closed candle (uses up to 7 prior candles)."""
+    if len(c) < 8:
+        return []
+    O, H, L, C = (float(x.iloc[-1]) for x in (o, h, l, c))
+    o1, h1, l1, c1 = (float(x.iloc[-2]) for x in (o, h, l, c))
+    o2, c2 = float(o.iloc[-3]), float(c.iloc[-3])
+    rng = H - L
+    if rng <= 0:
+        return []
+    body, upper, lower = abs(C - O), H - max(O, C), min(O, C) - L
+    body1 = abs(c1 - o1)
+    out = []
+    if body <= 0.1 * rng:
+        out.append("doji")
+    if body > 0 and lower >= 2 * body and upper <= 0.5 * body and body <= 0.35 * rng:
+        out.append("hammer")
+    if body > 0 and upper >= 2 * body and lower <= 0.5 * body and body <= 0.35 * rng:
+        out.append("shooting_star")
+    if c1 < o1 and C > O and C >= o1 and O <= c1 and body > body1:
+        out.append("bull_engulfing")
+    if c1 > o1 and C < O and C <= o1 and O >= c1 and body > body1:
+        out.append("bear_engulfing")
+    if H < h1 and L > l1:
+        out.append("inside_bar")
+    ranges = (h - l).iloc[-7:]
+    if len(ranges) == 7 and float(ranges.iloc[-1]) <= float(ranges.min()) + 1e-12:
+        out.append("nr7")
+    if c2 < o2 and abs(c2 - o2) > 0 and abs(c1 - o1) <= 0.3 * abs(c2 - o2) and C > O and C > (o2 + c2) / 2:
+        out.append("morning_star")
+    if c1 < o1 and C > O and O < c1 and (o1 + c1) / 2 < C < o1:
+        out.append("piercing")
+    if C > O and body >= 0.9 * rng:
+        out.append("bull_marubozu")
+    return out
+
+
+def breakout_hold(o, c, v, price, hi52, ema_vals, d_pp, w_pp):
+    """Breakout-hold ('bull flag') pattern: a strong breakout candle in the last 6 bars (5%+ on 2x
+    its 20-bar average volume, with at least 2 bars after it) whose follow-up closes all hold between
+    the breakout candle's open and 5% above its close; the latest bar is up no more than 5%; price is
+    within 25% of the 52-week high and above the 10/20/50 EMAs and the daily and weekly pivot points."""
+    last = len(c) - 1
+    if last < 30 or price < hi52 * 0.75 or not all(price > e for e in ema_vals):
+        return None
+    if d_pp is not None and price <= d_pp or w_pp is not None and price <= w_pp:
+        return None
+    if (price / float(c.iloc[-2]) - 1) > 0.05:
+        return None
+    for i in range(last - 2, max(21, last - 6) - 1, -1):
+        gain = float(c.iloc[i]) / float(c.iloc[i - 1]) - 1
+        avg_v = float(v.iloc[i - 20:i].mean())
+        if gain >= 0.05 and avg_v > 0 and float(v.iloc[i]) >= 2 * avg_v:
+            lo, hi = float(o.iloc[i]), float(c.iloc[i]) * 1.05
+            if all(lo <= float(x) <= hi for x in c.iloc[i + 1:]):
+                return {"ago": last - i, "candle": rnd(gain * 100)}
+            return None
+    return None
+
+
+def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, earn, bench=None):
     weekly = tf == "weekly"
     if len(df) < MIN_BARS[tf]:
         return None
@@ -246,8 +310,12 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
         base_hi, base_lo = c.iloc[i - 40:i].max(), c.iloc[i - 40:i].min()
         if c.iloc[i] > base_hi and c.iloc[i - 1] <= base_hi and (base_hi - base_lo) / base_hi < 0.35:
             avg_v = v.iloc[i - 20:i].mean()
+            after = v.iloc[i + 1:]
             bo = {"ago": last - i, "gain": rnd((price / c.iloc[i] - 1) * 100),
                   "vol": rnd(v.iloc[i] / avg_v if avg_v else None),
+                  "candle": rnd((c.iloc[i] / c.iloc[i - 1] - 1) * 100),
+                  # volume dry-up: average volume since the breakout ÷ breakout-day volume (None = fresh)
+                  "dry": rnd(after.mean() / v.iloc[i], 2) if len(after) and v.iloc[i] else None,
                   "date": c.index[i].strftime("%Y-%m-%d")}
             break
 
@@ -281,6 +349,45 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
             if pos + 1 < len(dc):
                 e2 = rnd((dc.iloc[pos + 1] / dc.iloc[pos] - 1) * 100)
 
+    # extra settings-driven fields
+    ema_cache = {10: e10, 20: e20, 50: e50, 200: e200}
+    def ema_p(n):
+        if n not in ema_cache:
+            ema_cache[n] = ema(c, n)
+        return ema_cache[n]
+    cross = {}
+    for f_, s_ in CROSS_PAIRS:
+        if len(c) <= s_:
+            continue
+        fast, slow = ema_p(f_), ema_p(s_)
+        if fast.iloc[-1] > slow.iloc[-1]:
+            ago = 999  # bullish, crossed longer ago than the lookback
+            for i in range(last, max(1, last - 250), -1):
+                if fast.iloc[i - 1] <= slow.iloc[i - 1]:
+                    ago = last - i
+                    break
+            cross[f"{f_}x{s_}"] = ago
+    vol_w = {}
+    for n in VOL_WINDOWS:
+        prev = v.iloc[-n - 1:-1].mean() if len(v) > n else None
+        vol_w[str(n)] = rnd(v.iloc[-1] / prev) if prev else None
+    rsi_x = None
+    if rsi.iloc[-1] > rsi_ma.iloc[-1]:
+        for i in range(last, max(1, last - 30), -1):
+            if rsi.iloc[i - 1] <= rsi_ma.iloc[i - 1]:
+                rsi_x = last - i
+                break
+    rs_slope = None
+    if bench is not None and len(bench):
+        b = bench.reindex(c.index, method="ffill")
+        rel = (c / b).dropna()
+        if len(rel) > 21:
+            rs_slope = rnd((rel.iloc[-1] / rel.iloc[-21] - 1) * 100)
+    dcl = daily["Close"]
+    chg_n = lambda n: rnd((dcl.iloc[-1] / dcl.iloc[-1 - n] - 1) * 100) if len(dcl) > n else None
+    d_pp = (h.iloc[-2] + l.iloc[-2] + c.iloc[-2]) / 3
+    w_pp = (higher["High"].iloc[-2] + higher["Low"].iloc[-2] + higher["Close"].iloc[-2]) / 3 if len(higher) > 2 else None
+
     dec = 1 if price > 1000 else 2
     return {
         "ticker": meta["ticker"], "name": meta["name"], "sector": meta["sector"], "cap": meta["cap"],
@@ -307,6 +414,15 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
         "darvas": darvas, "fractal": fractal,
         "turnover": rnd(price * float(v.iloc[-1]), 0),
         "cmf": rnd(cmf, 2),
+        "chg1": chg_n(1), "chg5": chg_n(5), "chg22": chg_n(22),  # 1D / 1W / 1M, always from daily closes
+        "from10": rnd((price / e10.iloc[-1] - 1) * 100), "from50": rnd((price / e50.iloc[-1] - 1) * 100),
+        "from200": rnd((price / e200.iloc[-1] - 1) * 100),
+        "cross": cross, "volW": vol_w, "rsiX": rsi_x,
+        "avgVol": rnd(v.iloc[-5:].mean() / v.iloc[-20:].mean()) if v.iloc[-20:].mean() else None,
+        "e200Slope": rnd((e200.iloc[-1] - e200.iloc[-11]) / e200.iloc[-1] * 100, 2) if len(c) > 210 else None,
+        "rsSlope": rs_slope,
+        "pat": candle_patterns(o, h, l, c),
+        "flag": breakout_hold(o, c, v, price, hi52, [e10.iloc[-1], e20.iloc[-1], e50.iloc[-1]], d_pp, w_pp),
         "_close": c,  # removed before writing
     }
 
@@ -373,8 +489,9 @@ def breadth(frames: dict[str, pd.DataFrame], weekly: bool):
 
 
 def indices(defs, tz, close):
+    """Index tiles plus their 2-year daily bars (for index charts and the RS benchmark)."""
     syms = [s for _, s in defs]
-    data = download_ohlcv(syms, period="1mo")
+    data = download_ohlcv(syms, period="2y")
     drop_unfinished_bar(data, tz, close)
     out = []
     for name, s in defs:
@@ -382,8 +499,80 @@ def indices(defs, tz, close):
         if df is None or len(df) < 2:
             continue
         c = df["Close"]
-        out.append({"name": name, "value": rnd(c.iloc[-1], 2), "chg": rnd((c.iloc[-1] / c.iloc[-2] - 1) * 100, 2)})
-    return out
+        out.append({"name": name, "symbol": s, "file": chart_file_name(s),
+                    "value": rnd(c.iloc[-1], 2), "chg": rnd((c.iloc[-1] / c.iloc[-2] - 1) * 100, 2)})
+    return out, data
+
+
+def write_index_charts(market, defs, data, out_dir):
+    folder = out_dir / "charts" / market
+    folder.mkdir(parents=True, exist_ok=True)
+    for _, s in defs:
+        df = data.get(s)
+        if df is None or len(df) < 2:
+            continue
+        payload = {"t": [d.strftime("%Y-%m-%d") for d in df.index],
+                   "o": [rnd(x, 2) for x in df["Open"]], "h": [rnd(x, 2) for x in df["High"]],
+                   "l": [rnd(x, 2) for x in df["Low"]], "c": [rnd(x, 2) for x in df["Close"]],
+                   "v": [int(x) if x == x else 0 for x in df["Volume"]]}
+        (folder / chart_file_name(s)).write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+
+
+def sig4(x):
+    """Round to 4 significant digits (enough for % changes, keeps the closes file small)."""
+    if x is None or x != x:
+        return None
+    x = float(x)
+    if x == 0:
+        return 0
+    return round(x, max(0, 3 - int(math.floor(math.log10(abs(x))))))
+
+
+def write_closes(market, frames, out_dir, sessions=250):
+    """One file with ~1 year of daily closes per stock, for 'Hist. price / Gain % since'."""
+    C = pd.DataFrame({t: f["Close"] for t, f in frames.items()}).sort_index().iloc[-sessions:]
+    payload = {"dates": [d.strftime("%Y-%m-%d") for d in C.index],
+               "c": {t: [sig4(x) for x in C[t].tolist()] for t in C.columns}}
+    (out_dir / f"{market}-closes.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+
+
+def sector_flows(market, frames, sector_of, out_dir, sessions=15):
+    """Sector money-flow heatmaps: turnover, net advancing-vs-declining turnover, turnover vs the
+    sector's own 9-session average, and average Chaikin Money Flow today / 1W / 2W / 1M ago."""
+    C = pd.DataFrame({t: f["Close"] for t, f in frames.items()}).sort_index()
+    H = pd.DataFrame({t: f["High"] for t, f in frames.items()}).reindex(C.index)
+    L = pd.DataFrame({t: f["Low"] for t, f in frames.items()}).reindex(C.index)
+    V = pd.DataFrame({t: f["Volume"] for t, f in frames.items()}).reindex(C.index)
+    turn = C * V
+    chg = C.pct_change(fill_method=None)
+    mfm = ((C - L) - (H - C)) / (H - L).replace(0, np.nan)
+    cmf = (mfm * V).rolling(20, min_periods=20).sum() / V.rolling(20, min_periods=20).sum()
+    total = turn.sum(axis=1)
+    out = {}
+    for sec in sorted({sector_of[t] for t in C.columns if t in sector_of}):
+        cols = [t for t in C.columns if sector_of.get(t) == sec]
+        if len(cols) < 3:
+            continue
+        st = turn[cols].sum(axis=1)
+        adv = turn[cols].where(chg[cols] > 0).sum(axis=1)
+        dec = turn[cols].where(chg[cols] < 0).sum(axis=1)
+        adnet = (adv - dec) / st.replace(0, np.nan)
+        rel = st / st.rolling(9, min_periods=5).mean()
+        share = st / total.replace(0, np.nan) * 100
+        cm = cmf[cols].mean(axis=1)
+        pick = lambda s_, n: rnd(s_.iloc[-1 - n], 3) if len(s_) > n and pd.notna(s_.iloc[-1 - n]) else None
+        c0, cm1 = pick(cm, 0), pick(cm, 22)
+        trend = None if c0 is None or cm1 is None else ("Rising" if c0 - cm1 > 0.05 else "Falling" if c0 - cm1 < -0.05 else "Flat")
+        out[sec] = {
+            "n": len(cols),
+            "turn": [rnd(x / 1e7, 1) for x in st.iloc[-sessions:]],          # ₹ Cr (IN) / $10M (US)
+            "adnet": [rnd(x, 3) for x in adnet.iloc[-sessions:]],
+            "rel": [rnd(x, 2) for x in rel.iloc[-sessions:]],
+            "share": rnd(share.iloc[-1], 2), "share5": rnd(share.iloc[-6], 2) if len(share) > 5 else None,
+            "cmf": [c0, pick(cm, 5), pick(cm, 10), cm1], "cmfTrend": trend,
+        }
+    payload = {"dates": [d.strftime("%Y-%m-%d") for d in C.index[-sessions:]], "sectors": out}
+    (out_dir / f"{market}-sectors.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
 
 
 # --------------------------------------------------------------------------------- main
@@ -423,7 +612,7 @@ def write_charts(market: str, universe, sym, daily, out_dir: Path):
         }
         (folder / chart_file_name(u["ticker"])).write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         n += 1
-    print(f"[{market}] wrote {n} chart files → {folder.relative_to(ROOT)}", flush=True)
+    print(f"[{market}] wrote {n} chart files → {folder}", flush=True)
 
 
 def build_market(market: str, with_earnings: bool, out_dir: Path):
@@ -445,7 +634,12 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
         with ThreadPoolExecutor(max_workers=4) as ex:
             for t, res in zip(targets, ex.map(fetch_earnings, targets.values())):
                 earnings[t] = res
-    idx = indices(cfg["indices"], cfg["tz"], cfg["close"])
+    idx, idx_data = indices(cfg["indices"], cfg["tz"], cfg["close"])
+    write_index_charts(market, cfg["indices"], idx_data, out_dir)
+    bench_df = idx_data.get(cfg["indices"][0][1])
+    bench_close = bench_df["Close"] if bench_df is not None else None
+    sector_of = {u["ticker"]: u["sector"] for u in universe}
+    mcap_div = 1e7 if market == "IN" else 1e9   # ₹ crore / $ billion
 
     for tf in ("daily", "weekly"):
         weekly = tf == "weekly"
@@ -455,12 +649,20 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
             if d is None:
                 continue
             df = resample(d, "W-FRI") if weekly else d
+            bench = None
+            if bench_close is not None:
+                bench = resample(bench_df, "W-FRI")["Close"] if weekly else bench_close
             try:
-                row = compute_stock(u, df, d, tf, earnings.get(u["ticker"], (None, None)))
+                row = compute_stock(u, df, d, tf, earnings.get(u["ticker"], (None, None)), bench)
             except Exception as e:  # keep going on bad symbols
                 print(f"  ! {u['ticker']}: {e}", file=sys.stderr)
                 continue
             if row:
+                shares = float(u.get("shares") or 0)
+                row["mcap"] = rnd(float(d["Close"].iloc[-1]) * shares / mcap_div, 0 if market == "IN" else 1) if shares else None
+                row["idx"] = u.get("index") or None
+                row["fo"] = u.get("fo") == "1"
+                row["series"] = u.get("series") or "EQ"
                 rows.append(row)
                 frames[u["ticker"]] = df
         if not rows:
@@ -472,6 +674,16 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
             del r["_close"]
         payload = {"session": session.strftime("%Y-%m-%d"), "generated": pd.Timestamp.now("UTC").isoformat(),
                    "indices": idx, "breadth": breadth(frames, weekly), "rows": rows}
+        # breadth history per market-cap bucket (Market Health tile charts can switch scope)
+        caps, cap_of = {}, {r["ticker"]: r["cap"] for r in rows}
+        for cap in ("LC", "MC", "SC", "MI"):
+            sub = {t: f for t, f in frames.items() if cap_of.get(t) == cap}
+            if len(sub) >= 20:
+                caps[cap] = {b["key"]: {"value": b["value"], "delta": b["delta"], "history": b["history"]} for b in breadth(sub, weekly)}
+        payload["breadthByCap"] = caps
+        if not weekly:
+            write_closes(market, frames, out_dir)
+            sector_flows(market, frames, sector_of, out_dir)
         prov_tickers = {u["ticker"] for u in universe if session.normalize() in PROVISIONAL.get(sym[u["ticker"]], set())}
         for r in rows:
             if r["ticker"] in prov_tickers:
@@ -481,7 +693,7 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
             payload["provisional"] = {"date": session.strftime("%Y-%m-%d"), "stocks": prov}
         path = out_dir / f"{market}-{tf}.json"
         path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-        print(f"[{market}/{tf}] wrote {len(rows)} stocks → {path.relative_to(ROOT)}", flush=True)
+        print(f"[{market}/{tf}] wrote {len(rows)} stocks → {path}", flush=True)
 
 
 def main():

@@ -5,3 +5,5 @@ data/charts/
 data/analysis/
 data/intraday/
 .live/
+data/*-closes.json
+data/*-sectors.json
