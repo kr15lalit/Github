@@ -55,7 +55,14 @@
           <div class="ms-actions"><button type="button" class="chip" data-cap-all>Select all</button><button type="button" class="chip" data-cap-done>Done</button></div>
         </div>
       </div>
-      <div class="sel"><label for="secSel">Sector</label><select id="secSel"><option value="">All sectors</option></select></div>
+      <div class="ms" id="secMs">
+        <button type="button" class="sel ms-btn" id="secBtn" aria-haspopup="true" aria-expanded="false" aria-controls="secMenu"><span class="lbl">Sector</span><span id="secSummary">All sectors</span></button>
+        <div class="ms-menu sec-menu" id="secMenu" role="group" aria-label="Sectors" hidden>
+          <input type="search" id="secFind" placeholder="Find a sector" autocomplete="off" aria-label="Find a sector" />
+          <div class="sec-list" id="secList"></div>
+          <div class="ms-actions"><button type="button" class="chip" data-sec-all>All sectors</button><button type="button" class="chip" data-sec-done>Done</button></div>
+        </div>
+      </div>
       <div class="seg" role="group" aria-label="Timeframe">
         <button data-tf="daily" aria-pressed="true">Daily</button>
         <button data-tf="weekly" aria-pressed="false">Weekly</button>
@@ -79,8 +86,10 @@
 
       <div class="meta"><span id="metaLeft"></span><span id="metaRight"></span></div>
       <div class="active-filters" id="activeFilters"></div>
+      <div class="sec-tabs" id="secTabs" hidden></div>
+      <div class="sec-extra" id="secExtra" hidden></div>
       <div class="table-wrap" id="tableWrap"><table class="grid" id="grid"></table></div>
-      <div class="foot"><span id="showing"></span><button class="btn" id="moreBtn">Show more stocks</button><span>Data is for informational purposes only, not investment advice.</span></div>
+      <div class="foot"><span id="showing"></span><button class="btn" id="moreBtn">Show more stocks</button><span>Data is for informational purposes only, not investment advice. <button class="linkish" id="feedbackBtn">Send feedback</button></span></div>
     </section>
   </main>
 

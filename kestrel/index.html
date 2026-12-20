@@ -53,8 +53,8 @@
         </div>
         <div class="lp-stats" aria-live="polite">
           <div><b id="stStocks">—</b><span>Stocks scanned</span></div>
-          <div><b id="stCols">28</b><span>Data points per stock</span></div>
-          <div><b id="stScans">10</b><span>One-click scans</span></div>
+          <div><b id="stCols">40+</b><span>Data points per stock</span></div>
+          <div><b id="stScans">12</b><span>One-click scans</span></div>
           <div><b id="stBo">—</b><span>Breakouts (20 bars)</span></div>
         </div>
       </div>
@@ -69,9 +69,16 @@
       </section>
 
       <section class="lp-section">
+        <div class="kicker">Live scan counts · NSE</div>
+        <h2>What today's <span class="grad-text">scans found.</span></h2>
+        <p class="sub">How many stocks pass each one-click scan right now. Tap a scan to open the matching list in the screener.</p>
+        <div class="lp-scans" id="scanCounts"></div>
+      </section>
+
+      <section class="lp-section">
         <div class="kicker">Latest session · <span id="sessionLbl2">—</span></div>
         <h2>Today's <span class="grad-text">strongest movers.</span></h2>
-        <p class="sub">A live excerpt of the results table — the full screener shows 28 data points per stock across every name in the universe.</p>
+        <p class="sub">A live excerpt of the results table — the full screener shows 40+ data points per stock across every name in the universe.</p>
         <div class="lp-movers"><table class="grid" id="movers"></table></div>
       </section>
 
@@ -86,7 +93,7 @@
 
       <footer class="site-foot">
         <span>© <span id="yr"></span> Kestrel. Market data is delayed end-of-day and for informational purposes only — not investment advice.</span>
-        <nav><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+        <nav><a href="screener.html?open=feedback">Feedback</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
       </footer>
     </div>
   </main>
@@ -154,6 +161,17 @@
     $("#sessionLbl2").textContent = asOf.close;
     $("#stStocks").textContent = d.rows.length;
     $("#stBo").textContent = d.rows.filter((r) => r.bo).length;
+    const SCANS = [
+      ["bo", "Breakout stocks", "Closed above a 40-bar base in the last 20 bars", (r) => !!r.bo],
+      ["flag", "Breakout Hold", "Big-volume breakout candle, then a tight hold", (r) => !!r.flag],
+      ["leaders", "RS Leaders", "Relative strength rank 80+", (r) => r.rs >= 80],
+      ["stage2", "Stage 2 (6+/7)", "Scores 6 or 7 on the trend checklist", (r) => r.stage2 >= 6],
+      ["aligned", "EMAs Aligned", "Price > 10 > 20 > 50 > 200 EMA", (r) => r.aligned],
+      ["rsima", "RSI > MA", "RSI above its average and above 50", (r) => r.rsiAboveMA && r.rsi > 50],
+      ["earnwin", "Earnings winners", "+5% around the latest results", (r) => [r.e1, r.e0, r.e2].some((v) => v != null && v >= 5)],
+      ["darvas", "Darvas Box", "Broke out of a tight box near highs", (r) => r.darvas],
+    ];
+    $("#scanCounts").innerHTML = SCANS.map(([id, name, help, test]) => `<a class="lp-scan" href="screener.html?preset=${id}"><b>${d.rows.filter(test).length.toLocaleString("en-IN")}</b><span>${name}</span><small>${help}</small></a>`).join("");
     [["m1", "e20"], ["m2", "e200"], ["m3", "rsi60"]].forEach(([id, k]) => {
       if (!b[k]) return;
       $("#" + id).textContent = Math.round(b[k].value) + "%";
