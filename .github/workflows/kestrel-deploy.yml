@@ -7,6 +7,7 @@ on:
     # GitHub may delay or skip scheduled runs, and Yahoo publishes end-of-day data unevenly, so there
     # are several attempts, all outside Indian market hours. Each first checks whether the site already
     # has the latest trading day (pipeline/needs_refresh.py) and stops within a minute if it does.
+    - cron: "15 11 * * 1-5"         # 16:45 IST: early NSE update (GitHub often starts runs hours late)
     - cron: "47 12,14,16 * * 1-5"   # 18:17, 20:17, 22:17 IST: same-evening NSE update + backups
     - cron: "17 19,22 * * 1-5"      # 00:47 and 03:47 IST (after the US close)
     - cron: "47 0 * * 2-6"          # 06:17 IST backup
