@@ -42,6 +42,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import intraday  # noqa: E402  (shared candidate rules, levels, 15-min fetch and confirmation logic)
+import options_live  # noqa: E402  (NSE option chains, strategies, adjustments)
 from intraday import completed_15m, tick_dn, tick_up, volume_baseline  # noqa: E402
 
 SITE = "https://kr15lalit.github.io/Github"
@@ -633,6 +634,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--positions", help="folder of position JSON files saved from the page")
     ap.add_argument("--force", action="store_true", help="write an end-of-day snapshot even outside market hours")
+    ap.add_argument("--options", help="folder of saved option trades (the page's \"options\" collection)")
+    ap.add_argument("--no-options", action="store_true", help="skip the options section")
     ap.add_argument("--open", help="folder of open journal entries saved from the page's \"open\" collection")
     ap.add_argument("--snaps", help="folder of current snapshot documents (older ones are deleted after this run)")
     ap.add_argument("--writes", help="folder for the database write batches (batch_N.json) to apply after an OK")
@@ -662,10 +665,12 @@ def main():
     fo = [r for r in rows if r.get("fo") and r.get("series", "EQ") == "EQ"]
     positions = load_positions(a.positions)
     open_recs = load_docs(a.open)
+    opt_trades = [{**d, "id": k} for k, d in load_docs(a.options).items() if d.get("status", "open") == "open"]
 
     swing_t = sorted({r["ticker"] for k in cands for r in cands[k]})
     pos_t = sorted({str(p["t"]).upper().strip() for p in positions})
-    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t")})
+    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t") and r.get("mode") not in ("opt", "optx")})
+    rec_t += sorted({r["t"] for r in open_recs.values() if r.get("mode") == "optx" and r.get("t") not in options_live.INDICES})
     need_bars = sorted(set(swing_t) | set(rec_t) | {str(p["t"]).upper().strip() for p in positions if p.get("mode") == "positional"})
 
     def get_bars(t):
@@ -678,7 +683,7 @@ def main():
 
     data, market = {}, {}
     if in_hours or positions or open_recs:
-        syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t + rec_t} | {"^NSEI"})
+        syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t + rec_t} | {"^NSEI", "^NSEBANK"})
         data = intraday.fetch_15m(syms)
         market = market_check(data.get("^NSEI"), now)
         if in_hours and not market and now.time() >= dtime(9, 50) and not a.force:
@@ -702,6 +707,8 @@ def main():
     fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs)) if live else {}
     writes, journal, closed = [], [], []
     for rid, rec in sorted(open_recs.items()):
+        if rec.get("mode") in ("opt", "optx"):
+            continue                                           # scored by the options section below
         if not data:
             journal.append({**rec, "id": rid})
             continue
@@ -718,6 +725,28 @@ def main():
         writes.append(("set", "open", rid, rec))
         journal.append(rec)
 
+    # options: strategies, intraday learning ideas, saved option trades, option journal
+    opt_section = None
+    if not a.no_options and (live or a.force) and not a.now:
+        opt_open = {k: v for k, v in open_recs.items() if v.get("mode") in ("opt", "optx")}
+        try:
+            opt_section, onew, oclosed, oprog = options_live.build_options(
+                rows, lambda t: bars.get(t) or get_bars(t)[1], data, now, intra, opt_trades, opt_open, live)
+        except Exception as e:                                 # options must never break the stock update
+            opt_section, onew, oclosed, oprog = {"error": f"Options update failed: {e}"}, {}, {}, {}
+        for rid, out in oclosed.items():
+            closed.append(rid)
+            body = {k: v for k, v in out.items() if k != "closed"}
+            writes += [("set", "recs", rid, {**opt_open[rid], "id": rid, **body}), ("delete", "open", rid, None)]
+        for rid, rec in opt_open.items():
+            if rid not in oclosed:
+                journal.append({**rec, "id": rid, **oprog.get(rid, {})})
+        if live:
+            for rid, rec in onew.items():
+                writes.append(("set", "open", rid, rec))
+                journal.append(rec)
+                fresh[rid] = rec
+
     counts = {"intraday": len(intra), "btst": len(btst), "positional": len(pos), "trades": len(trades),
               "confirmed": sum(1 for c in pos if c["status"] == "confirmed")}
     doc = {
@@ -727,6 +756,7 @@ def main():
         "notes": notes, "counts": counts,
         "intraday": intra, "btst": btst, "positional": pos, "trades": {x["id"]: x for x in trades},
         "journal": [{k: x for k, x in j.items() if k != "checks"} for j in journal],
+        "options": opt_section,
     }
     for c in intra + btst:                                     # check names live in the journal, not the snapshot
         c.pop("checks", None)
