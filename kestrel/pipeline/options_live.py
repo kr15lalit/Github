@@ -1,0 +1,758 @@
+"""Options part of the private Kestrel live page (Indian market only). Imported by claude_live.py.
+
+Data: NSE's free option chain (premiums, bid/ask, open interest, implied volatility), NSE's F&O lot-size
+list, India VIX and index history from Yahoo Finance.
+
+What it builds each run:
+  * Index overview  – Nifty (weekly), Bank Nifty, Fin Nifty, Midcap Nifty (monthly): trend, IV level,
+                      expected move, put-call ratio, open-interest support / resistance, max pain.
+  * Strategies      – one recommended defined-risk strategy per index and for a shortlist of F&O stocks
+                      (monthly), picked from market view × IV level, plus the alternative:
+                          neutral : iron condor (IV high/normal)  · long call butterfly (IV low)
+                          bullish : bull put spread (IV high)     · bull call spread (otherwise)
+                          bearish : bear call spread (IV high)    · bear put spread (otherwise)
+                      Real premiums (bid/ask mid), max profit / loss per lot, breakevens, probability of
+                      profit, exit rules and an adjustment plan. Selling is always hedged.
+  * Intraday ideas  – learning only (not for trading): ATM option buys on index / stock breakouts and a
+                      hedged index sell when Nifty is range-bound; scored by the last update of the day.
+  * My option trades – live P&L, Greeks, and exit / adjustment alerts for multi-leg positions you save.
+  * Journal scoring – recommended strategies and intraday ideas are tracked hourly with the same exit rules.
+
+Hourly updates only: premiums can move a lot within an hour, so treat levels as a guide and use your
+broker's live prices.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import math
+import time
+from datetime import datetime, time as dtime
+
+import pandas as pd
+import requests
+
+IST = "Asia/Kolkata"
+NSE = "https://www.nseindia.com"
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+      "Accept": "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9", "Referer": NSE + "/option-chain"}
+LOTS_CSV = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
+INDICES = {   # symbol: (display name, Yahoo symbol for daily history, weekly expiries?)
+    "NIFTY": ("Nifty 50", "^NSEI", True),
+    "BANKNIFTY": ("Bank Nifty", "^NSEBANK", False),
+    "FINNIFTY": ("Fin Nifty", "NIFTY_FIN_SERVICE.NS", False),
+    "MIDCPNIFTY": ("Midcap Nifty", "NIFTY_MID_SELECT.NS", False),
+}
+RATE = 0.065
+MAX_STOCKS = 18
+STRAT_NAME = {"ic": "Iron condor", "fly": "Long call butterfly", "bps": "Bull put spread", "bcs": "Bull call spread",
+              "bcall": "Bear call spread", "bput": "Bear put spread", "buyce": "Buy call", "buype": "Buy put", "icx": "Intraday iron condor"}
+CREDIT = {"ic", "bps", "bcall", "icx"}
+
+
+# ------------------------------------------------------------------------------- maths
+def ncdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bs_delta(spot, strike, t, iv, typ):
+    if t <= 0 or iv <= 0 or spot <= 0:
+        return (1.0 if spot > strike else 0.0) if typ == "CE" else (-1.0 if spot < strike else 0.0)
+    d1 = (math.log(spot / strike) + (RATE + iv * iv / 2) * t) / (iv * math.sqrt(t))
+    return ncdf(d1) if typ == "CE" else ncdf(d1) - 1
+
+
+def intrinsic(typ, strike, s):
+    return max(0.0, s - strike) if typ == "CE" else max(0.0, strike - s)
+
+
+def payoff(legs, s):
+    """Expiry P&L per share (lot multiplier applied by the caller). legs: side, type, strike, price, n."""
+    v = 0.0
+    for l in legs:
+        x = intrinsic(l["type"], l["strike"], s) - l["price"]
+        v += x * l.get("n", 1) * (1 if l["side"] == "buy" else -1)
+    return v
+
+
+def payoff_stats(legs, spot, iv, t):
+    ks = sorted({l["strike"] for l in legs})
+    lo, hi = min(ks + [spot]) * 0.5, max(ks + [spot]) * 1.5
+    grid = sorted(set([lo, hi] + ks + [k + d for k in ks for d in (-1e-6, 1e-6)]))
+    # dense grid for breakevens and probability
+    pts = []
+    for i in range(len(grid) - 1):
+        a, b = grid[i], grid[i + 1]
+        for j in range(20):
+            pts.append(a + (b - a) * j / 20)
+    pts.append(grid[-1])
+    vals = [payoff(legs, p) for p in pts]
+    bes = []
+    for i in range(1, len(pts)):
+        if (vals[i - 1] < 0 <= vals[i]) or (vals[i - 1] >= 0 > vals[i]):
+            a, b, va, vb = pts[i - 1], pts[i], vals[i - 1], vals[i]
+            bes.append(round(a + (b - a) * (-va) / (vb - va) if vb != va else a, 2))
+    pop = None
+    if iv > 0 and t > 0:
+        sd = iv * math.sqrt(t)
+        mu = math.log(spot) + (RATE - iv * iv / 2) * t
+        cdf = lambda x: ncdf((math.log(x) - mu) / sd) if x > 0 else 0.0
+        pop = 0.0
+        for i in range(1, len(pts)):
+            if (vals[i - 1] + vals[i]) / 2 > 0:
+                pop += cdf(pts[i]) - cdf(pts[i - 1])
+        pop = round(pop * 100)
+    return {"maxProfit": max(vals), "maxLoss": -min(vals), "breakevens": bes, "pop": pop}
+
+
+# ------------------------------------------------------------------------------ NSE data
+class NSEClient:
+    def __init__(self):
+        self.s = requests.Session()
+        self.ok = False
+        self.calls = 0
+        try:
+            self.s.get(NSE + "/option-chain", headers=UA, timeout=20)
+            self.ok = True
+        except Exception:
+            pass
+
+    def _get(self, path):
+        for attempt in range(2):
+            try:
+                time.sleep(0.25)
+                self.calls += 1
+                r = self.s.get(NSE + path, headers=UA, timeout=20)
+                if r.status_code == 200 and len(r.content) > 2:
+                    return r.json()
+                if r.status_code in (401, 403):
+                    self.s.get(NSE + "/option-chain", headers=UA, timeout=20)
+            except Exception:
+                pass
+        return None
+
+    def expiries(self, symbol):
+        d = self._get(f"/api/option-chain-contract-info?symbol={symbol}")
+        return (d or {}).get("expiryDates") or []
+
+    def chain(self, symbol, expiry, is_index):
+        d = self._get(f"/api/option-chain-v3?type={'Indices' if is_index else 'Equity'}&symbol={symbol}&expiry={expiry}")
+        if not d or not d.get("records"):
+            return None
+        return parse_chain(d, symbol, expiry)
+
+
+def lot_sizes():
+    try:
+        r = requests.get(LOTS_CSV, headers={"User-Agent": UA["User-Agent"]}, timeout=20)
+        out = {}
+        for row in csv.reader(io.StringIO(r.text)):
+            if len(row) > 2 and row[2].strip().isdigit():
+                out[row[1].strip()] = int(row[2].strip())
+        return out
+    except Exception:
+        return {}
+
+
+def exp_dt(expiry):
+    return pd.Timestamp(datetime.strptime(expiry, "%d-%b-%Y").replace(hour=15, minute=30), tz=IST)
+
+
+def parse_chain(d, symbol, expiry):
+    rec = d["records"]
+    spot = float(rec.get("underlyingValue") or 0)
+    rows = {}
+    for x in rec.get("data") or []:
+        for typ in ("CE", "PE"):
+            o = x.get(typ) or {}
+            k = float(o.get("strikePrice") or 0)
+            if not k:
+                continue
+            bid, ask, ltp = float(o.get("buyPrice1") or 0), float(o.get("sellPrice1") or 0), float(o.get("lastPrice") or 0)
+            mid = (bid + ask) / 2 if bid > 0 and ask >= bid else (ltp if ltp > 0 else None)
+            rows.setdefault(k, {})[typ] = {"bid": bid, "ask": ask, "ltp": ltp, "mid": mid, "iv": float(o.get("impliedVolatility") or 0) / 100,
+                                          "oi": float(o.get("openInterest") or 0), "doi": float(o.get("changeinOpenInterest") or 0),
+                                          "vol": float(o.get("totalTradedVolume") or 0)}
+    strikes = sorted(rows)
+    if not strikes or spot <= 0:
+        return None
+    diffs = [b - a for a, b in zip(strikes, strikes[1:]) if b > a]
+    near = sorted(strikes, key=lambda k: abs(k - spot))[:8]
+    step = min((abs(a - b) for a in near for b in near if a != b), default=min(diffs or [1]))
+    return {"symbol": symbol, "expiry": expiry, "spot": spot, "rows": rows, "strikes": strikes, "step": step,
+            "time": rec.get("timestamp"), "expiries": rec.get("expiryDates") or []}
+
+
+def quote(ch, k, typ):
+    return (ch["rows"].get(k) or {}).get(typ)
+
+
+# --------------------------------------------------------------------------- analytics
+def years_to(expiry, now):
+    return max((exp_dt(expiry) - now).total_seconds() / (365 * 86400), 1 / (365 * 24))
+
+
+def atm_strike(ch):
+    return min(ch["strikes"], key=lambda k: abs(k - ch["spot"]))
+
+
+def atm_iv(ch):
+    k = atm_strike(ch)
+    ivs = [q["iv"] for typ in ("CE", "PE") for q in [quote(ch, k, typ)] if q and q["iv"] > 0]
+    if ivs:
+        return sum(ivs) / len(ivs)
+    ivs = sorted(q["iv"] for r in ch["rows"].values() for q in r.values() if q["iv"] > 0)
+    return ivs[len(ivs) // 2] if ivs else 0.2
+
+
+def leg_iv(ch, k, typ, fallback):
+    q = quote(ch, k, typ)
+    return q["iv"] if q and q["iv"] > 0 else fallback
+
+
+def overview(ch, now):
+    k = atm_strike(ch)
+    ce, pe = quote(ch, k, "CE") or {}, quote(ch, k, "PE") or {}
+    straddle = (ce.get("mid") or 0) + (pe.get("mid") or 0)
+    ivv = atm_iv(ch)
+    t = years_to(ch["expiry"], now)
+    em = straddle * 0.85 if straddle else ch["spot"] * ivv * math.sqrt(t)
+    call_oi = {k2: (r.get("CE") or {}).get("oi", 0) for k2, r in ch["rows"].items()}
+    put_oi = {k2: (r.get("PE") or {}).get("oi", 0) for k2, r in ch["rows"].items()}
+    above = {k2: v for k2, v in call_oi.items() if k2 >= ch["spot"]}
+    below = {k2: v for k2, v in put_oi.items() if k2 <= ch["spot"]}
+    tot_c, tot_p = sum(call_oi.values()), sum(put_oi.values())
+    pain = None
+    if tot_c + tot_p > 0:
+        pain = min(ch["strikes"], key=lambda s: sum(v * max(0, s - k2) for k2, v in call_oi.items()) + sum(v * max(0, k2 - s) for k2, v in put_oi.items()))
+    return {"spot": round(ch["spot"], 2), "expiry": ch["expiry"], "dte": round((exp_dt(ch["expiry"]) - now).total_seconds() / 86400, 1),
+            "atm": k, "atmIV": round(ivv * 100, 1), "straddle": round(straddle, 2), "em": round(em, 2),
+            "emPct": round(em / ch["spot"] * 100, 2), "pcr": round(tot_p / tot_c, 2) if tot_c else None,
+            "resistance": max(above, key=above.get) if above else None, "support": max(below, key=below.get) if below else None,
+            "maxPain": pain, "step": ch["step"], "asOf": ch.get("time")}
+
+
+def hv20(closes):
+    c = [x for x in closes if x][-21:]
+    if len(c) < 15:
+        return None
+    r = [math.log(b / a) for a, b in zip(c, c[1:])]
+    m = sum(r) / len(r)
+    return math.sqrt(sum((x - m) ** 2 for x in r) / (len(r) - 1)) * math.sqrt(252)
+
+
+def ema(vals, p):
+    k, e = 2 / (p + 1), vals[0]
+    for v in vals:
+        e = v * k + e * (1 - k)
+    return e
+
+
+def trend_view(closes):
+    if len(closes) < 55:
+        return "neutral", "Not enough history"
+    c, e20, e50 = closes[-1], ema(closes, 20), ema(closes, 50)
+    chg5 = (c / closes[-6] - 1) * 100
+    if c > e20 > e50 and chg5 > 0:
+        return "bullish", f"Above its 20 and 50-day averages and up {chg5:.1f}% in 5 days"
+    if c < e20 < e50 and chg5 < 0:
+        return "bearish", f"Below its 20 and 50-day averages and down {abs(chg5):.1f}% in 5 days"
+    return "neutral", "No clear trend: price is mixed around its 20 and 50-day averages"
+
+
+def iv_level(ivv, hv, vix_pct=None):
+    """'rich' | 'normal' | 'cheap' plus a plain reason."""
+    if vix_pct is not None:
+        lvl = "rich" if vix_pct >= 60 else "cheap" if vix_pct <= 30 else "normal"
+        return lvl, f"India VIX is higher than {vix_pct:.0f}% of the past year"
+    if hv:
+        ratio = ivv / hv
+        lvl = "rich" if ratio >= 1.15 else "cheap" if ratio <= 0.9 else "normal"
+        return lvl, f"Option IV {ivv * 100:.0f}% vs actual 20-day volatility {hv * 100:.0f}% ({ratio:.2f}x)"
+    return "normal", "No volatility history"
+
+
+# --------------------------------------------------------------------------- strategies
+def mk_leg(ch, side, typ, k, now, fallback_iv, n=1):
+    q = quote(ch, k, typ)
+    if not q or not q["mid"] or q["mid"] <= 0:
+        return None
+    t = years_to(ch["expiry"], now)
+    ivv = leg_iv(ch, k, typ, fallback_iv)
+    spread = (q["ask"] - q["bid"]) / q["mid"] if q["bid"] > 0 and q["ask"] > 0 else None
+    return {"side": side, "type": typ, "strike": k, "price": round(q["mid"], 2), "n": n, "iv": round(ivv * 100, 1),
+            "delta": round(bs_delta(ch["spot"], k, t, ivv, typ), 2), "oi": q["oi"], "thin": spread is None or spread > 0.3}
+
+
+def snap(ch, x):
+    """Nearest listed strike to x."""
+    return min(ch["strikes"], key=lambda k: abs(k - x))
+
+
+def by_delta(ch, typ, target, now, ivv, side_of_spot):
+    t = years_to(ch["expiry"], now)
+    best = None
+    for k in ch["strikes"]:
+        if (typ == "CE" and k <= ch["spot"]) or (typ == "PE" and k >= ch["spot"]):
+            continue
+        q = quote(ch, k, typ)
+        if not q or not q["mid"]:
+            continue
+        d = abs(bs_delta(ch["spot"], k, t, leg_iv(ch, k, typ, ivv), typ))
+        if d <= target and (best is None or d > best[1]):
+            best = (k, d)
+    return best[0] if best else None
+
+
+def build(kind, ch, ov, now):
+    ivv = ov["atmIV"] / 100
+    step, spot, em = ch["step"], ch["spot"], ov["em"]
+    w = max(step, round(em * 0.5 / step) * step)
+    wide = max(step, round(em / step) * step)
+    L = lambda side, typ, k, n=1: mk_leg(ch, side, typ, k, now, ivv, n) if k is not None else None
+    if kind == "ic":
+        sc, sp = by_delta(ch, "CE", 0.20, now, ivv, 1), by_delta(ch, "PE", 0.20, now, ivv, -1)
+        legs = [L("sell", "CE", sc), L("buy", "CE", sc + w if sc else None), L("sell", "PE", sp), L("buy", "PE", sp - w if sp else None)]
+    elif kind == "bps":
+        sp = by_delta(ch, "PE", 0.30, now, ivv, -1)
+        legs = [L("sell", "PE", sp), L("buy", "PE", sp - w if sp else None)]
+    elif kind == "bcall":
+        sc = by_delta(ch, "CE", 0.30, now, ivv, 1)
+        legs = [L("sell", "CE", sc), L("buy", "CE", sc + w if sc else None)]
+    elif kind == "bcs":
+        a = ov["atm"]
+        legs = [L("buy", "CE", a), L("sell", "CE", snap(ch, a + wide))]
+    elif kind == "bput":
+        a = ov["atm"]
+        legs = [L("buy", "PE", a), L("sell", "PE", snap(ch, a - wide))]
+    elif kind == "fly":
+        a = ov["atm"]
+        legs = [L("buy", "CE", snap(ch, a - wide)), L("sell", "CE", a, 2), L("buy", "CE", snap(ch, a + wide))]
+    else:
+        return None
+    if any(l is None for l in legs) or len({(l["type"], l["strike"]) for l in legs}) < len(legs):
+        return None
+    return finish_strategy(kind, legs, ch, ov, now)
+
+
+def finish_strategy(kind, legs, ch, ov, now, lot=None):
+    t = years_to(ch["expiry"], now)
+    st = payoff_stats(legs, ch["spot"], ov["atmIV"] / 100, t)
+    net = sum(l["price"] * l.get("n", 1) * (1 if l["side"] == "sell" else -1) for l in legs)  # + credit / - debit
+    if st["maxLoss"] <= 0 or st["maxProfit"] <= 0:
+        return None
+    credit = kind in CREDIT
+    if credit and net < 0.15 * st["maxLoss"]:
+        return None                                   # too little premium for the risk
+    if not credit and -net > 0.65 * (st["maxProfit"] - net) and kind != "fly":
+        return None
+    return {"kind": kind, "name": STRAT_NAME[kind], "expiry": ch["expiry"], "legs": legs,
+            "net": round(net, 2), "credit": credit, "maxProfit": round(st["maxProfit"], 2), "maxLoss": round(st["maxLoss"], 2),
+            "breakevens": st["breakevens"], "pop": st["pop"], "rr": round(st["maxProfit"] / st["maxLoss"], 2),
+            "delta": round(sum(l["delta"] * l.get("n", 1) * (1 if l["side"] == "buy" else -1) for l in legs), 2),
+            "thin": any(l["thin"] for l in legs), "exit": exit_rule(kind), "adjust": adjust_plan(kind)}
+
+
+def exit_rule(kind):
+    if kind in CREDIT:
+        return "Book at 50% of the max profit. Exit if the loss reaches 1.5× the credit. Close the day before expiry."
+    if kind == "fly":
+        return "Book at 50% of the max profit (it rarely pays in full). Exit if the debit halves. Close the day before expiry."
+    return "Book at 60% of the max profit. Exit if the debit halves. Close the day before expiry."
+
+
+def adjust_plan(kind):
+    return {
+        "ic": "If the price closes near a short strike, or a short leg's delta passes 0.35: roll the untested side closer (to about delta 0.25) for extra credit. If tested again, move the untested short to the same strike as the tested one (iron fly) or exit. Never leave a short leg unhedged.",
+        "bps": "If the price closes below the short put: roll down and out to the next expiry for a net credit, or exit at the stop. Don't add to a losing spread.",
+        "bcall": "If the price closes above the short call: roll up and out to the next expiry for a net credit, or exit at the stop.",
+        "bcs": "No adjustment: it's a defined-risk buy. If it moves fast in your favour, book half and let the rest run to the short strike.",
+        "bput": "No adjustment: it's a defined-risk buy. If it moves fast in your favour, book half and let the rest run to the short strike.",
+        "fly": "If the price leaves the breakeven zone with 3+ days left, close it and re-centre a new butterfly at the current price, or exit. It works best in the last week before expiry.",
+    }.get(kind, "")
+
+
+CHOICE = {("neutral", "rich"): ("ic", "fly"), ("neutral", "normal"): ("ic", "fly"), ("neutral", "cheap"): ("fly", "ic"),
+          ("bullish", "rich"): ("bps", "bcs"), ("bullish", "normal"): ("bcs", "bps"), ("bullish", "cheap"): ("bcs", "bps"),
+          ("bearish", "rich"): ("bcall", "bput"), ("bearish", "normal"): ("bput", "bcall"), ("bearish", "cheap"): ("bput", "bcall")}
+
+
+def strategies_for(ch, ov, view, ivl, now, lot):
+    first, alt = CHOICE[(view, ivl)]
+    out = []
+    for k in (first, alt):
+        s = build(k, ch, ov, now)
+        if s:
+            s["lot"] = lot
+            for f in ("maxProfit", "maxLoss"):
+                s[f + "Lot"] = round(s[f] * lot, 0) if lot else None
+            s["role"] = "recommended" if k == first else "alternative"
+            out.append(s)
+    return out
+
+
+# ------------------------------------------------------------------------------ position value
+def legs_value(ch, legs):
+    """Current net value per share to CLOSE the position (+ means you receive). None if a leg has no price."""
+    v = 0.0
+    for l in legs:
+        q = quote(ch, float(l["strike"]), l["type"])
+        if not q or not q["mid"]:
+            return None
+        v += q["mid"] * l.get("n", 1) * (1 if l["side"] == "buy" else -1)
+    return v
+
+
+def pnl_per_share(legs, close_value):
+    opened = sum(float(l["price"]) * l.get("n", 1) * (1 if l["side"] == "sell" else -1) for l in legs)
+    return opened + close_value
+
+
+def manage_option_trade(p, chains, now, lots_map):
+    """Alerts for one saved multi-leg position. p: {u, expiry, legs:[{side,type,strike,lots,price}], lotSize}."""
+    res = {"id": p["id"], "u": p.get("u")}
+    ch = chains.get((p.get("u"), p.get("expiry")))
+    lot = float(p.get("lotSize") or lots_map.get(p.get("u")) or 0)
+    try:
+        legs = [{"side": l["side"], "type": l["type"], "strike": float(l["strike"]), "price": float(l["price"]),
+                 "n": float(l.get("lots") or 1)} for l in p["legs"]]
+    except Exception:
+        return {**res, "error": "Each leg needs side, CE/PE, strike, lots and price"}
+    if not legs:
+        return {**res, "error": "No legs"}
+    if ch is None:
+        if exp_dt(p["expiry"]) < now:
+            return {**res, "state": "expired", "action": "Expired: record your settlement and close this trade."}
+        return {**res, "error": f"No option data for {p.get('u')} {p.get('expiry')} this hour"}
+    cv = legs_value(ch, legs)
+    ov = overview(ch, now)
+    st = payoff_stats(legs, ch["spot"], ov["atmIV"] / 100, years_to(ch["expiry"], now))
+    opened = sum(l["price"] * l["n"] * (1 if l["side"] == "sell" else -1) for l in legs)
+    credit = opened > 0
+    pnl = pnl_per_share(legs, cv) if cv is not None else None
+    t = years_to(ch["expiry"], now)
+    greeks = []
+    for l in legs:
+        ivv = leg_iv(ch, l["strike"], l["type"], ov["atmIV"] / 100)
+        greeks.append(bs_delta(ch["spot"], l["strike"], t, ivv, l["type"]))
+    net_delta = sum(d * l["n"] * (1 if l["side"] == "buy" else -1) for d, l in zip(greeks, legs))
+    dte = (exp_dt(ch["expiry"]) - now).total_seconds() / 86400
+    alerts, state = [], "open"
+    mp, ml = st["maxProfit"], st["maxLoss"]
+    if pnl is not None:
+        if mp > 0 and pnl >= (0.5 if credit else 0.6) * mp:
+            alerts.append(f"Book profit: {pnl / mp * 100:.0f}% of the max profit is in hand"); state = "target"
+        elif credit and pnl <= -1.5 * opened:
+            alerts.append("Exit: the loss has reached 1.5× the credit"); state = "stop"
+        elif not credit and pnl <= 0.5 * opened:
+            alerts.append("Exit: the debit has halved"); state = "stop"
+    if dte <= 1.2 and state == "open":
+        alerts.append("Close before expiry: less than a day left"); state = "exit"
+    tested = [(l, d) for l, d in zip(legs, greeks) if l["side"] == "sell" and abs(d) >= 0.35]
+    if tested and state == "open":
+        for l, d in tested:
+            alerts.append(f"{l['type']} {l['strike']:g} short is being tested (delta {abs(d):.2f}).")
+        untested = [l for l in legs if l["side"] == "sell" and l["type"] not in {x[0]['type'] for x in tested}]
+        for u in untested:
+            nk = by_delta(ch, u["type"], 0.25, now, ov["atmIV"] / 100, 0)
+            q = quote(ch, nk, u["type"]) if nk else None
+            if nk and q and q["mid"] and nk != u["strike"]:
+                alerts.append(f"Adjust: roll the untested {u['type']} short from {u['strike']:g} to {nk:g} (about ₹{q['mid']:,.2f}), and move its hedge by the same amount.")
+        if not untested:
+            alerts.append("No untested side to roll: exit, or roll the whole spread out to the next expiry for a credit.")
+        state = "adjust"
+    return {**res, "spot": round(ch["spot"], 2), "expiry": ch["expiry"], "dte": round(dte, 1), "lot": lot,
+            "pnl": round(pnl * lot, 0) if pnl is not None and lot else None, "pnlShare": round(pnl, 2) if pnl is not None else None,
+            "maxProfit": round(mp * lot, 0) if lot else None, "maxLoss": round(ml * lot, 0) if lot else None,
+            "breakevens": st["breakevens"], "delta": round(net_delta, 2), "state": state,
+            "alerts": alerts or ["Hold: inside the plan"],
+            "legsNow": [{"type": l["type"], "strike": l["strike"], "side": l["side"],
+                         "now": (quote(ch, l["strike"], l["type"]) or {}).get("mid")} for l in legs]}
+
+
+# ---------------------------------------------------------------------------- the run
+def pick_expiry(exps, now, min_days):
+    for e in exps:
+        try:
+            if (exp_dt(e) - now).total_seconds() / 86400 >= min_days:
+                return e
+        except Exception:
+            continue
+    return exps[0] if exps else None
+
+
+def stock_shortlist(rows, now):
+    fo = [r for r in rows if r.get("fo") and r.get("series", "EQ") == "EQ" and r.get("rs") is not None]
+    bull = sorted([r for r in fo if r["stage2"] >= 5 and r["rs"] >= 75 and r["emas"]["20"] and r["emas"]["50"] and r["from20"] <= 6],
+                  key=lambda r: -r["rs"])[:7]
+    bear = sorted([r for r in fo if r["rs"] <= 25 and not r["emas"]["50"] and not r["emas"]["200"] and r["from20"] < 0],
+                  key=lambda r: r["rs"])[:5]
+    neut = sorted([r for r in fo if 40 <= r["rs"] <= 70 and abs(r.get("chg22") or 0) <= 4 and abs(r["from20"]) <= 2 and r["emas"]["200"]],
+                  key=lambda r: -r["turnover"])[:6]
+    out = [(r, "bullish", "Strong uptrend: RS {}, stage-2 score {}".format(r["rs"], r["stage2"])) for r in bull]
+    out += [(r, "bearish", f"Weak downtrend: RS {r['rs']}, below its 50 and 200-day averages") for r in bear]
+    out += [(r, "neutral", f"Sideways: within 2% of its 20-day average, {(r.get('chg22') or 0):+.1f}% over a month") for r in neut]
+    return out[:MAX_STOCKS]
+
+
+def daily_closes(yahoo_syms):
+    import yfinance as yf
+    out = {}
+    try:
+        raw = yf.download(yahoo_syms, period="1y", interval="1d", group_by="ticker", auto_adjust=True, progress=False, threads=True)
+        for s in yahoo_syms:
+            try:
+                df = raw[s] if isinstance(raw.columns, pd.MultiIndex) else raw
+                out[s] = [float(x) for x in df["Close"].dropna()]
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return out
+
+
+def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_recs, intraday_rules):
+    """Returns (section for the snapshot, new journal recs, closed recs with outcome, progress for open recs)."""
+    nse = NSEClient()
+    if not nse.ok:
+        return {"error": "NSE option data could not be reached this hour."}, {}, {}, {}
+    lots = lot_sizes()
+    hist = daily_closes([v[1] for v in INDICES.values()] + ["^INDIAVIX"])
+    vix = hist.get("^INDIAVIX") or []
+    vix_pct = round(sum(1 for v in vix if v <= vix[-1]) / len(vix) * 100) if len(vix) > 100 else None
+    chains, exp_cache = {}, {}
+
+    def get_chain(sym, expiry, is_index):
+        key = (sym, expiry)
+        if key not in chains:
+            chains[key] = nse.chain(sym, expiry, is_index)
+        return chains[key]
+
+    def expiries(sym, is_index):
+        key = sym if is_index else "_stock"
+        if key not in exp_cache:
+            exp_cache[key] = nse.expiries(sym if is_index else (sym or "RELIANCE"))
+        return exp_cache[key]
+
+    # ---- indices
+    index_out = []
+    for sym, (name, ysym, weekly) in INDICES.items():
+        exps = expiries(sym, True)
+        e = pick_expiry(exps, now, 2 if weekly else 7)
+        ch = get_chain(sym, e, True) if e else None
+        if not ch:
+            index_out.append({"u": sym, "name": name, "error": "No option data this hour"})
+            continue
+        ov = overview(ch, now)
+        closes = hist.get(ysym) or []
+        view, why = trend_view(closes) if closes else ("neutral", "No price history")
+        hv = hv20(closes)
+        ivl, ivwhy = iv_level(ov["atmIV"] / 100, hv, vix_pct if sym == "NIFTY" else None)
+        lot = lots.get(sym)
+        item = {"u": sym, "name": name, "weekly": weekly, "lot": lot, "view": view, "viewWhy": why, "iv": ivl, "ivWhy": ivwhy,
+                "overview": ov, "strategies": strategies_for(ch, ov, view, ivl, now, lot or 0), "expiries": exps[:4]}
+        if sym == "NIFTY" and vix:
+            item["vix"] = round(vix[-1], 2)
+        index_out.append(item)
+
+    # ---- stocks (monthly)
+    stock_out = []
+    exps = expiries(None, False)
+    e_stock = pick_expiry(exps, now, 7)
+    for r, view, why in stock_shortlist(rows, now):
+        t = r["ticker"]
+        ne = r.get("nextEarn")
+        if ne and e_stock and pd.Timestamp(ne) <= exp_dt(e_stock).tz_localize(None) and pd.Timestamp(ne).date() >= now.date():
+            continue                                    # results before expiry: skip option strategies
+        ch = get_chain(t, e_stock, False) if e_stock else None
+        if not ch:
+            continue
+        ov = overview(ch, now)
+        b = bars(t) if callable(bars) else bars.get(t)
+        hv = hv20(b["c"]) if b else None
+        ivl, ivwhy = iv_level(ov["atmIV"] / 100, hv)
+        lot = lots.get(t)
+        strats = strategies_for(ch, ov, view, ivl, now, lot or 0)
+        if strats:
+            stock_out.append({"u": t, "name": r["name"], "sector": r["sector"], "lot": lot, "view": view, "viewWhy": why,
+                              "iv": ivl, "ivWhy": ivwhy, "overview": ov, "strategies": strats})
+
+    # ---- intraday learning ideas
+    ideas = intraday_ideas(index_out, intra_stock_picks, data15, now, get_chain, expiries, lots) if intraday_rules else \
+        {"note": "Intraday option ideas appear during market hours, until 1:30 PM.", "buy": [], "sell": []}
+
+    # ---- user trades: fetch any chains not loaded yet
+    for p in open_trades:
+        u, e = p.get("u"), p.get("expiry")
+        if u and e:
+            get_chain(u, e, u in INDICES)
+    trades = {p["id"]: manage_option_trade(p, chains, now, lots) for p in open_trades}
+
+    # ---- journal: new recs + scoring of open ones
+    new = {}
+    for it in index_out + stock_out:
+        for s in it.get("strategies") or []:
+            if s["role"] != "recommended" or s["thin"]:
+                continue
+            rid = f"{now:%Y-%m-%d}_opt_{it['u']}_{s['expiry']}_{s['kind']}"
+            new[rid] = {"id": rid, "date": str(now.date()), "time": now.strftime("%H:%M"), "at": now.isoformat(timespec="minutes"),
+                        "mode": "opt", "kind": s["kind"], "t": it["u"], "name": it["name"], "strategy": s["name"],
+                        "expiry": s["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in s["legs"]],
+                        "spot": it["overview"]["spot"], "view": it["view"], "ivl": it["iv"], "atmIV": it["overview"]["atmIV"],
+                        "maxProfit": s["maxProfit"], "maxLoss": s["maxLoss"], "pop": s["pop"], "lot": it.get("lot"),
+                        "score": s["pop"] or 0, "of": 100, "checks": [], "failed": []}
+    for lst, label in ((ideas.get("buy") or [], "buy"), (ideas.get("sell") or [], "sell")):
+        for idea in lst:
+            rid = f"{now:%Y-%m-%d}_optx_{idea['u']}_{idea['kind']}"
+            new[rid] = {"id": rid, "date": str(now.date()), "time": now.strftime("%H:%M"), "at": now.isoformat(timespec="minutes"),
+                        "mode": "optx", "kind": idea["kind"], "t": idea["u"], "name": idea.get("name", idea["u"]), "strategy": idea["name"],
+                        "expiry": idea["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in idea["legs"]],
+                        "spot": idea["spot"], "uStop": idea.get("uStop"), "maxLoss": idea["risk"], "maxProfit": idea.get("reward"),
+                        "lot": idea.get("lot"), "score": 0, "of": 0, "checks": [], "failed": [], "learning": True}
+    live_keys = {(r.get("t"), r.get("expiry"), r.get("kind")) for r in open_recs.values() if r.get("mode") in ("opt", "optx")}
+    new = {k: v for k, v in new.items() if k not in open_recs and (v["t"], v["expiry"], v["kind"]) not in live_keys}
+
+    closed, progress = {}, {}
+    for rid, rec in open_recs.items():
+        if rec.get("mode") not in ("opt", "optx"):
+            continue
+        ch = get_chain(rec["t"], rec["expiry"], rec["t"] in INDICES)
+        out = score_option_rec(rec, ch, data15, now)
+        if out is None:
+            continue
+        if out.get("closed"):
+            closed[rid] = out
+        else:
+            progress[rid] = out
+
+    section = {"asOf": now.strftime("%H:%M"), "vix": round(vix[-1], 2) if vix else None, "vixPct": vix_pct,
+               "indices": index_out, "stocks": stock_out, "stockExpiry": e_stock, "ideas": ideas,
+               "trades": trades, "lots": {k: v for k, v in lots.items() if k in INDICES or k in {s["u"] for s in stock_out}},
+               "nseCalls": nse.calls}
+    return section, new, closed, progress
+
+
+def intraday_ideas(index_out, stock_picks, data15, now, get_chain, expiries, lots):
+    from intraday import completed_15m
+    ideas = {"buy": [], "sell": [], "note": ""}
+    if now.time() >= dtime(13, 30):
+        ideas["note"] = "No new intraday option ideas after 1:30 PM. Earlier ideas are scored at the 3:20 PM update."
+        return ideas
+    for sym, ysym in (("NIFTY", "^NSEI"), ("BANKNIFTY", "^NSEBANK")):
+        df = data15.get(ysym)
+        if df is None:
+            continue
+        day = completed_15m(df[df.index.date == now.date()], now)
+        prev = df[df.index.date < now.date()]
+        if len(day) < 3 or prev.empty:
+            continue
+        orb = day[day.index.time < dtime(9, 45)]
+        orh, orl, last = float(orb["High"].max()), float(orb["Low"].min()), float(day["Close"].iloc[-1])
+        chg = (last / float(prev["Close"].iloc[-1]) - 1) * 100
+        e = pick_expiry(expiries(sym, True), now, 0)
+        ch = get_chain(sym, e, True) if e else None
+        if not ch:
+            continue
+        ov = overview(ch, now)
+        name = INDICES[sym][0]
+        if last > orh and chg > 0.3:
+            ideas["buy"].append(option_buy(ch, ov, now, "CE", orl, name, sym, lots.get(sym), f"{name} broke above its opening range ({orh:,.0f}), up {chg:.1f}%"))
+        elif last < orl and chg < -0.3:
+            ideas["buy"].append(option_buy(ch, ov, now, "PE", orh, name, sym, lots.get(sym), f"{name} broke below its opening range ({orl:,.0f}), down {abs(chg):.1f}%"))
+        elif sym == "NIFTY" and orl <= last <= orh and abs(chg) < 0.4:
+            day_em = ch["spot"] * ov["atmIV"] / 100 * math.sqrt(1 / 365)
+            sc, sp = snap(ch, ch["spot"] + day_em), snap(ch, ch["spot"] - day_em)
+            w = ch["step"] * 2
+            legs = [mk_leg(ch, "sell", "CE", sc, now, ov["atmIV"] / 100), mk_leg(ch, "buy", "CE", sc + w, now, ov["atmIV"] / 100),
+                    mk_leg(ch, "sell", "PE", sp, now, ov["atmIV"] / 100), mk_leg(ch, "buy", "PE", sp - w, now, ov["atmIV"] / 100)]
+            if all(legs):
+                s = finish_strategy("icx", legs, ch, ov, now)
+                if s:
+                    lot = lots.get(sym) or 0
+                    ideas["sell"].append({**s, "u": sym, "name": name, "spot": round(ch["spot"], 2), "lot": lot,
+                                          "risk": s["maxLoss"], "reward": s["maxProfit"],
+                                          "why": f"{name} is inside its opening range ({orl:,.0f}–{orh:,.0f}) and flat ({chg:+.1f}%)",
+                                          "exit": "Exit by 3:15 PM, or when the Nifty closes a 15-minute bar outside the opening range.",
+                                          "maxProfitLot": round(s["maxProfit"] * lot), "maxLossLot": round(s["maxLoss"] * lot)})
+    for c in stock_picks[:5]:
+        t = c["t"]
+        exps = expiries(None, False)
+        e = pick_expiry(exps, now, 3)
+        ch = get_chain(t, e, False) if e else None
+        if not ch:
+            continue
+        ov = overview(ch, now)
+        idea = option_buy(ch, ov, now, "CE", c["stop"], c["name"], t, lots.get(t), f"Stock intraday pick: {c['note']}")
+        if idea:
+            ideas["buy"].append(idea)
+    ideas["buy"] = [x for x in ideas["buy"] if x]
+    return ideas
+
+
+def option_buy(ch, ov, now, typ, u_stop, name, sym, lot, why):
+    k = ov["atm"]
+    leg = mk_leg(ch, "buy", typ, k, now, ov["atmIV"] / 100)
+    if not leg or u_stop is None:
+        return None
+    dist = abs(ch["spot"] - u_stop)
+    stop_p = max(leg["price"] - abs(leg["delta"]) * dist, leg["price"] * 0.5)
+    risk = leg["price"] - stop_p
+    if risk <= 0:
+        return None
+    lot = lot or 0
+    return {"kind": "buy" + typ.lower(), "name": STRAT_NAME["buy" + typ.lower()], "u": sym, "label": name, "expiry": ch["expiry"],
+            "legs": [leg], "spot": round(ch["spot"], 2), "uStop": round(u_stop, 2), "entry": leg["price"],
+            "stop": round(stop_p, 2), "t1": round(leg["price"] + risk, 2), "t2": round(leg["price"] + 2 * risk, 2),
+            "risk": round(risk, 2), "reward": round(2 * risk, 2), "lot": lot, "riskLot": round(risk * lot), "why": why,
+            "exit": f"Exit if the {('index' if sym in INDICES else 'stock')} trades {'below' if typ == 'CE' else 'above'} {u_stop:,.2f}, at target 2, or by 3:15 PM."}
+
+
+def score_option_rec(rec, ch, data15, now):
+    """Hourly mark-to-market with the same exit rules shown on the page. Returns progress or a closed outcome."""
+    legs = rec["legs"]
+    if ch is None:
+        if exp_dt(rec["expiry"]) < now:
+            return {"closed": True, "result": "nodata", "R": 0, "closedOn": str(now.date())}
+        return None
+    cv = legs_value(ch, legs)
+    if cv is None:
+        return None
+    pnl = pnl_per_share(legs, cv)
+    risk = rec.get("maxLoss") or 0
+    R = round(pnl / risk, 2) if risk else 0
+    out = {"nowR": R, "pnlShare": round(pnl, 2), "spotNow": round(ch["spot"], 2)}
+    opened = sum(float(l["price"]) * l.get("n", 1) * (1 if l["side"] == "sell" else -1) for l in legs)
+    at_day = str(pd.Timestamp(rec["at"]).date())
+    res = None
+    if rec["mode"] == "optx":
+        u_stop = rec.get("uStop")
+        if u_stop is not None and rec["kind"] in ("buyce", "buype"):
+            ysym = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK"}.get(rec["t"], rec["t"] + ".NS")
+            df = data15.get(ysym)
+            if df is not None:
+                at = pd.Timestamp(rec["at"])
+                seg = df[(df.index >= at) & (df.index.date == at.date())]
+                if len(seg) and ((rec["kind"] == "buyce" and float(seg["Low"].min()) <= u_stop) or
+                                 (rec["kind"] == "buype" and float(seg["High"].max()) >= u_stop)):
+                    res = ("stop", -1.0)
+        if res is None and rec.get("maxProfit") and pnl >= rec["maxProfit"]:
+            res = ("target", R)
+        if res is None and (str(now.date()) > at_day or now.time() >= dtime(15, 10)):
+            res = ("time", R)
+    else:
+        mp = rec.get("maxProfit") or 0
+        credit = opened > 0
+        dte = (exp_dt(rec["expiry"]) - now).total_seconds() / 86400
+        if mp and pnl >= (0.5 if credit else 0.6) * mp:
+            res = ("target", R)
+        elif (credit and pnl <= -1.5 * opened) or (not credit and pnl <= 0.5 * opened):
+            res = ("stop", R)
+        elif dte <= 1.2:
+            res = ("time", R)
+        if res and str(now.date()) == at_day and now.time() < dtime(15, 0):
+            res = None                                  # never close on the day it was logged (avoids re-logging)
+    if res:
+        return {"closed": True, "result": res[0], "R": res[1], "trailR": res[1], "exit": round(cv, 2), "exitAt": now.strftime("%Y-%m-%d %H:%M"),
+                "pnlShare": round(pnl, 2), "pnlLot": round(pnl * (rec.get("lot") or 0)), "spotExit": round(ch["spot"], 2),
+                "hitT1": res[0] == "target", "closedOn": str(now.date())}
+    return out
