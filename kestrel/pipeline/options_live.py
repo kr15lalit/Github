@@ -62,6 +62,32 @@ def bs_delta(spot, strike, t, iv, typ):
     return ncdf(d1) if typ == "CE" else ncdf(d1) - 1
 
 
+def bs_price(spot, strike, t, iv, typ):
+    if t <= 0 or iv <= 0 or spot <= 0:
+        return intrinsic(typ, strike, spot)
+    v = iv * math.sqrt(t)
+    d1 = (math.log(spot / strike) + (RATE + iv * iv / 2) * t) / v
+    d2 = d1 - v
+    df = math.exp(-RATE * t)
+    if typ == "CE":
+        return spot * ncdf(d1) - strike * df * ncdf(d2)
+    return strike * df * ncdf(-d2) - spot * ncdf(-d1)
+
+
+def implied_vol(price, spot, strike, t, typ):
+    """IV that reproduces the leg's entry price (bisection). None when the price is at or below intrinsic."""
+    if price is None or price <= intrinsic(typ, strike, spot) + 0.01 or t <= 0:
+        return None
+    lo, hi = 0.01, 3.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if bs_price(spot, strike, t, mid, typ) > price:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2
+
+
 def intrinsic(typ, strike, s):
     return max(0.0, s - strike) if typ == "CE" else max(0.0, strike - s)
 
@@ -707,6 +733,53 @@ def option_buy(ch, ov, now, typ, u_stop, name, sym, lot, why):
             "exit": f"Exit if the {('index' if sym in INDICES else 'stock')} trades {'below' if typ == 'CE' else 'above'} {u_stop:,.2f}, at target 2, or by 3:15 PM."}
 
 
+def _ysym(u):
+    return INDICES[u][1] if u in INDICES else u + ".NS"
+
+
+def path_exit(rec, data15, now, target_pnl, stop_pnl, u_stop=None):
+    """Walk the underlying's completed 15-minute candles since the signal and estimate the position's P&L per share
+    at each candle's high, low and close (and at short strikes inside the candle's range), pricing every leg with
+    Black-Scholes at the IV implied by its own entry price. The first candle that reaches the target or the stop
+    decides (both in one candle: the stop, the worse case). Returns (result, pnl, time) or None."""
+    df = data15.get(_ysym(rec["t"]))
+    if df is None or not len(df):
+        return None
+    try:
+        at = pd.Timestamp(rec["at"])
+        at = at.tz_convert(IST) if at.tzinfo else at.tz_localize(IST)
+        spot0 = float(rec["spot"])
+    except Exception:
+        return None
+    legs = rec["legs"]
+    t0 = years_to(rec["expiry"], at.to_pydatetime())
+    ivs = []
+    for l in legs:
+        iv = implied_vol(float(l["price"]), spot0, float(l["strike"]), t0, l["type"])
+        ivs.append(iv if iv else (rec.get("atmIV") or 15) / 100)
+    opened = sum(float(l["price"]) * l.get("n", 1) * (1 if l["side"] == "sell" else -1) for l in legs)
+    exp_at = exp_dt(rec["expiry"])
+    shorts = [float(l["strike"]) for l in legs if l["side"] == "sell"]
+    for ts, row in df.iterrows():
+        end = ts + pd.Timedelta(minutes=15)
+        if end <= at or end > now:
+            continue
+        if end > exp_at:
+            break
+        h, lo_, c = float(row["High"]), float(row["Low"]), float(row["Close"])
+        if u_stop is not None and ((rec["kind"] == "buyce" and lo_ <= u_stop) or (rec["kind"] == "buype" and h >= u_stop)):
+            return ("stop", None, end)
+        t = years_to(rec["expiry"], end.to_pydatetime())
+        pts = {h, lo_, c} | {k for k in shorts if lo_ <= k <= h}
+        pnls = [opened + sum(bs_price(x, float(l["strike"]), t, iv, l["type"]) * l.get("n", 1) * (1 if l["side"] == "buy" else -1)
+                             for l, iv in zip(legs, ivs)) for x in pts]
+        if stop_pnl is not None and min(pnls) <= stop_pnl:
+            return ("stop", stop_pnl, end)
+        if target_pnl is not None and max(pnls) >= target_pnl:
+            return ("target", target_pnl, end)
+    return None
+
+
 def score_option_rec(rec, ch, data15, now):
     """Hourly mark-to-market with the same exit rules shown on the page. Returns progress or a closed outcome."""
     legs = rec["legs"]
@@ -725,16 +798,12 @@ def score_option_rec(rec, ch, data15, now):
     at_day = str(pd.Timestamp(rec["at"]).date())
     res = None
     if rec["mode"] == "optx":
-        u_stop = rec.get("uStop")
-        if u_stop is not None and rec["kind"] in ("buyce", "buype"):
-            ysym = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK"}.get(rec["t"], rec["t"] + ".NS")
-            df = data15.get(ysym)
-            if df is not None:
-                at = pd.Timestamp(rec["at"])
-                seg = df[(df.index >= at) & (df.index.date == at.date())]
-                if len(seg) and ((rec["kind"] == "buyce" and float(seg["Low"].min()) <= u_stop) or
-                                 (rec["kind"] == "buype" and float(seg["High"].max()) >= u_stop)):
-                    res = ("stop", -1.0)
+        u_stop = rec.get("uStop") if rec["kind"] in ("buyce", "buype") else None
+        hit = path_exit(rec, data15, now, rec.get("maxProfit"), None, u_stop)
+        if hit and hit[0] == "stop" and hit[1] is None:
+            res = ("stop", -1.0, hit[2], False)
+        elif hit:
+            res = (hit[0], round(hit[1] / risk, 2) if risk else 0, hit[2], True, hit[1])
         if res is None and rec.get("maxProfit") and pnl >= rec["maxProfit"]:
             res = ("target", R)
         if res is None and (str(now.date()) > at_day or now.time() >= dtime(15, 10)):
@@ -743,16 +812,30 @@ def score_option_rec(rec, ch, data15, now):
         mp = rec.get("maxProfit") or 0
         credit = opened > 0
         dte = (exp_dt(rec["expiry"]) - now).total_seconds() / 86400
-        if mp and pnl >= (0.5 if credit else 0.6) * mp:
+        tgt = (0.5 if credit else 0.6) * mp if mp else None
+        stp = -1.5 * opened if credit else -0.5 * abs(opened)
+        hit = path_exit(rec, data15, now, tgt, stp)
+        if hit:
+            res = (hit[0], round(hit[1] / risk, 2) if risk else 0, hit[2], True, hit[1])
+        elif tgt is not None and pnl >= tgt:
             res = ("target", R)
-        elif (credit and pnl <= -1.5 * opened) or (not credit and pnl <= 0.5 * opened):
+        elif pnl <= stp:
             res = ("stop", R)
         elif dte <= 1.2:
             res = ("time", R)
         if res and str(now.date()) == at_day and now.time() < dtime(15, 0):
             res = None                                  # never close on the day it was logged (avoids re-logging)
     if res:
-        return {"closed": True, "result": res[0], "R": res[1], "trailR": res[1], "exit": round(cv, 2), "exitAt": now.strftime("%Y-%m-%d %H:%M"),
-                "pnlShare": round(pnl, 2), "pnlLot": round(pnl * (rec.get("lot") or 0)), "spotExit": round(ch["spot"], 2),
+        when = res[2] if len(res) > 2 else now
+        est = len(res) > 3 and res[3]
+        if len(res) > 4:
+            pnl_x = res[4]
+        elif res[0] == "stop" and len(res) > 2:          # intraday buy stopped by the underlying: lose the planned risk
+            pnl_x = -risk
+        else:
+            pnl_x = pnl
+        return {"closed": True, "result": res[0], "R": res[1], "trailR": res[1],
+                "exit": round(cv, 2) if not est else None, "exitAt": when.strftime("%Y-%m-%d %H:%M"), "est": bool(est),
+                "pnlShare": round(pnl_x, 2), "pnlLot": round(pnl_x * (rec.get("lot") or 0)), "spotExit": round(ch["spot"], 2),
                 "hitT1": res[0] == "target", "closedOn": str(now.date())}
     return out
