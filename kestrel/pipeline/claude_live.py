@@ -689,7 +689,8 @@ def main():
 
     data, market = {}, {}
     if in_hours or positions or open_recs:
-        syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t + rec_t} | {"^NSEI", "^NSEBANK"})
+        syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t + rec_t} | {"^NSEI", "^NSEBANK"}
+                      | {v[1] for v in options_live.INDICES.values()})   # index candles: option exits are checked on them
         data = intraday.fetch_15m(syms)
         market = market_check(data.get("^NSEI"), now)
         if in_hours and not market and now.time() >= dtime(9, 50) and not a.force:
