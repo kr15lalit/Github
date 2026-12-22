@@ -560,7 +560,7 @@
       <text x="${P.l}" y="${H - 6}">${esc(opts.startLabel || "")}</text><text x="${W - P.r}" y="${H - 6}" text-anchor="end">${esc(opts.endLabel || "")}</text></svg>`;
   }
   // ---------- stock chart popup ----------
-  let chartSettings = { type: "candles", range: "6M", ema20: true, ema50: true, ema200: true, volume: true, rsi: true, pivots: false, darvas: false, ...store.get("chart", {}) };
+  let chartSettings = { type: "candles", range: "6M", ema20: true, ema50: true, ema200: true, volume: true, rsi: true, pivots: false, darvas: false, ob: false, ...store.get("chart", {}) };
   let indexRow = null;
   const currentRow = () => { const t = $("#modalBox").dataset.ticker; return data.rows.find((x) => x.ticker === t) || (indexRow && indexRow.ticker === t ? indexRow : null); };
   const DRAW_TOOLS = [["trend", "╱", "Trend line (drag)"], ["hline", "―", "Horizontal line (click)"], ["rect", "▭", "Rectangle (drag)"], ["text", "T", "Text label (click)"], ["erase", "⌫", "Eraser: click a drawing to delete it"]];
@@ -571,7 +571,7 @@
     const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button data-cset="${key}" data-cval="${v}" aria-pressed="${(key === "tf" ? chartTf : chartSettings[key]) === v}">${l}</button>`).join("")}</div>`;
     const tog = (key, label, color) => `<button class="chip" data-ctog="${key}" aria-pressed="${!!chartSettings[key]}">${color ? `<i style="display:inline-block;width:10px;height:3px;border-radius:2px;background:${color}"></i>` : ""}${label}</button>`;
     return `<div class="chart-tools">${seg("type", [["candles", "Candles"], ["line", "Line"]])}${seg("tf", [["daily", "Daily"], ["weekly", "Weekly"]])}${seg("range", [["3M", "3M"], ["6M", "6M"], ["1Y", "1Y"], ["ALL", "All"]])}
-      <span class="chart-toggles">${tog("ema20", "EMA 20", "#2f9e6b")}${tog("ema50", "EMA 50", "#2563d9")}${tog("ema200", "EMA 200", "#e0912f")}${tog("volume", "Volume")}${tog("rsi", "RSI")}${tog("pivots", "Pivots", "#8b5cf6")}${tog("darvas", "Darvas", "#0ea5a4")}</span></div>`;
+      <span class="chart-toggles">${tog("ema20", "EMA 20", "#2f9e6b")}${tog("ema50", "EMA 50", "#2563d9")}${tog("ema200", "EMA 200", "#e0912f")}${tog("volume", "Volume")}${tog("rsi", "RSI")}${tog("pivots", "Pivots", "#8b5cf6")}${tog("darvas", "Darvas", "#0ea5a4")}${tog("ob", "Order blocks", "#8a8f98")}</span></div>`;
   }
   async function drawChart(r) {
     destroyChart();

@@ -12,6 +12,10 @@ and a trade tracker:
                  or the stop, or by tomorrow's close. Shown from the 2:20 PM run; the 3:20 PM run is final.
   * Positional – the Cheat Filter pullback / breakout swing setups (one card per stock; both stop choices
                  when a stock is in both scans), with live 15/30-minute confirmations.
+  * Board      – every F&O stock ranked by one-directional strength (move from the open ÷ average daily
+                 range), bullish and bearish, with the top 3 picks per side and 15-minute order-block levels
+                 (zone, stop, liquidity targets, reward:risk), plus a market X-ray, breadth and sector flow.
+                 See pipeline/orderblock.py.
   * My trades  – positions you add on the page. Each run works out a trailing stop from the price action
                  since your entry: breakeven at +1R, then a chandelier stop (highest high − k × ATR) from
                  +1.5R; k = 1.5 × 15-min ATR intraday, 2 × 15-min ATR for BTST, 3 × daily ATR positional.
@@ -43,6 +47,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import intraday  # noqa: E402  (shared candidate rules, levels, 15-min fetch and confirmation logic)
 import options_live  # noqa: E402  (NSE option chains, strategies, adjustments)
+import orderblock  # noqa: E402  (strength board and order blocks)
 from intraday import completed_15m, tick_dn, tick_up, volume_baseline  # noqa: E402
 
 SITE = "https://kr15lalit.github.io/Github"
@@ -153,6 +158,7 @@ def day_stats(df, now):
         "datr": atr(list(hd["High"]), list(hd["Low"]), list(hd["Close"])),
         "atr15": atr(list(h15["High"]), list(h15["Low"]), list(h15["Close"]), 50),
         "hi20": float(hd["High"].tail(20).max()), "prevHigh": float(hd["High"].iloc[-1]),
+        "adr": orderblock.adr(hd),
         "day": day, "end": end,
     }
 
@@ -692,11 +698,20 @@ def main():
     live = in_hours and bool(market)
 
     notes = {}
-    intra, btst = [], []
+    intra, btst, board = [], [], None
     if live:
         stats = {r["ticker"]: day_stats(data.get(r["ticker"] + ".NS"), now) for r in fo}
         intra, notes["intraday"] = intraday_picks(fo, stats, now, market, strong)
         btst, notes["btst"] = btst_picks(fo, stats, now, market, strong)
+        prev = load_docs(a.snaps)
+        prev_board = next((prev[k].get("board") for k in sorted(prev, reverse=True)
+                           if k < now.strftime("%Y-%m-%d_%H%M") and k[:10] == str(now.date()) and prev[k].get("board")), None)
+        try:
+            board = orderblock.build_board(fo, stats, data, now, prev_board, earn_days)
+            if board:
+                board["asOf"] = now.strftime("%H:%M")
+        except Exception as e:                                 # the board must never break the stock update
+            board = {"error": f"Board update failed: {e}"}
     else:
         notes["intraday"] = notes["btst"] = "Intraday and BTST picks appear during market hours on trading days."
     swing_live = live and after_session
@@ -757,6 +772,7 @@ def main():
         "intraday": intra, "btst": btst, "positional": pos, "trades": {x["id"]: x for x in trades},
         "journal": [{k: x for k, x in j.items() if k != "checks"} for j in journal],
         "options": opt_section,
+        "board": board,
     }
     for c in intra + btst:                                     # check names live in the journal, not the snapshot
         c.pop("checks", None)
