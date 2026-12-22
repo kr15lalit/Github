@@ -107,6 +107,40 @@
     }
     return out;
   }
+  /** Order blocks (daily or weekly bars). Bullish: a close above an unbroken swing high (a high with lower
+   *  highs 3 bars either side) is a break of structure; the last red candle in the 8 bars before it is the
+   *  order block, and its zone runs forward until a close below the block. Bearish is the mirror image
+   *  (last green candle before a close below a swing low). Shows zones still holding plus recent broken ones. */
+  function orderBlocks(bars) {
+    const n = bars.length, K = 3, start = Math.max(0, n - 500), out = [];
+    for (const side of ["bull", "bear"]) {
+      const f = side === "bull" ? 1 : -1;
+      const H = bars.map((b) => f * (f === 1 ? b.high : b.low)), L = bars.map((b) => f * (f === 1 ? b.low : b.high));
+      const C = bars.map((b) => f * b.close), O = bars.map((b) => f * b.open);
+      const sw = [];
+      for (let i = Math.max(K, start); i < n - K; i++) {
+        let ok = true; for (let j = 1; j <= K && ok; j++) ok = H[i] > H[i - j] && H[i] >= H[i + j];
+        if (ok) sw.push(i);
+      }
+      const broken = new Set(); let lastJ = -1;
+      for (let i = start + 1; i < n; i++) {
+        const refs = sw.filter((k) => k + K < i && !broken.has(k) && C[i] > H[k]);
+        if (!refs.length) continue;
+        refs.forEach((k) => broken.add(k));
+        let j = -1; for (let x = i - 1; x >= Math.max(start, i - 8); x--) if (C[x] < O[x]) { j = x; break; }
+        if (j < 0 || j === lastJ) continue;
+        lastJ = j;
+        let end = -1; for (let x = i + 1; x < n; x++) if (C[x] < L[j]) { end = x; break; }
+        out.push({ side, from: j, to: end < 0 ? n - 1 : end, live: end < 0, top: Math.max(f * H[j], f * L[j]), bot: Math.min(f * H[j], f * L[j]) });
+      }
+    }
+    const last = bars[n - 1].close;
+    const live = out.filter((z) => z.live && (z.side === "bull" ? z.bot < last : z.top > last))
+      .sort((a, b) => Math.abs((a.top + a.bot) / 2 - last) - Math.abs((b.top + b.bot) / 2 - last));
+    const keep = [...live.filter((z) => z.side === "bull").slice(0, 3), ...live.filter((z) => z.side === "bear").slice(0, 3)];
+    const recent = out.filter((z) => !z.live && z.to >= n - 60).slice(-4);
+    return keep.concat(recent);
+  }
   /** Classic floor pivots from the previous period (week on a daily chart, month on a weekly chart). */
   function pivotLines(bars, tf) {
     const keyOf = tf === "weekly" ? (t) => t.slice(0, 7) : (t) => { const d = new Date(t + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
@@ -187,6 +221,7 @@
       });
     }
     const boxes = settings.darvas && !approx ? darvasBoxes(bars, look) : [];
+    const obs = settings.ob && !approx ? orderBlocks(bars) : [];
 
     let vol = null;
     if (settings.volume && !approx) {
@@ -288,6 +323,14 @@
         if (!ok(x1, x2, yt, yb)) return;
         out += `<rect x="${x1}" y="${yt}" width="${Math.max(1, x2 - x1)}" height="${Math.max(1, yb - yt)}" fill="${box}" fill-opacity="0.1" stroke="${box}" stroke-width="1"/>`;
         if (b.brk === "up") out += `<text x="${x2}" y="${yt - 4}" text-anchor="middle" font-size="10" font-family="${escT(font)}" fill="${box}">▲</text>`;
+      });
+      obs.forEach((z) => {
+        const x1 = ts.logicalToCoordinate(z.from), x2 = z.live ? pw : ts.logicalToCoordinate(z.to), yt = Y(z.top), yb = Y(z.bot);
+        if (!ok(x1, x2, yt, yb)) return;
+        const c = z.side === "bull" ? pos : neg, op = z.live ? 0.16 : 0.07;
+        out += `<rect x="${x1}" y="${yt}" width="${Math.max(1, x2 - x1)}" height="${Math.max(1, yb - yt)}" fill="${c}" fill-opacity="${op}" stroke="${c}" stroke-opacity="${z.live ? 0.7 : 0.3}" stroke-width="1"${z.live ? "" : ' stroke-dasharray="3 3"'}/>`;
+        const lx = Math.max(x1, 0) + 4, nearEdge = lx > pw - 170;
+        if (z.live) out += `<text x="${nearEdge ? pw - 4 : lx}" text-anchor="${nearEdge ? "end" : "start"}" y="${(z.side === "bull" ? yb : yt) + (z.side === "bull" ? -3 : 11)}" font-size="10" font-family="${escT(font)}" fill="${c}">${z.side === "bull" ? "Bullish OB" : "Bearish OB"} ${pf(z.bot)}–${pf(z.top)}</text>`;
       });
       shapes.forEach((sh, i) => { out += shapeSvg(sh, i, pw); });
       if (draft) out += shapeSvg(draft, null, pw);
