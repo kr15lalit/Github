@@ -477,7 +477,17 @@ WINDOW_DAYS = 20
 
 
 def load_docs(folder):
+    """Documents by id, from a folder of <id>.json files or from a db_list file (one {"id", "data", ...} object a line)."""
     out = {}
+    if folder and Path(folder).is_file():
+        for line in Path(folder).read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(d, dict) and isinstance(d.get("id"), str) and isinstance(d.get("data"), dict):
+                out[d["id"]] = d["data"]
+        return out
     if folder:
         for f in sorted(Path(folder).glob("*.json")):
             try:
@@ -611,25 +621,39 @@ def score_rec(rec, data, bars, now):
 
 
 def write_batches(folder, writes):
-    folder = Path(folder)
+    """Plan files for the artifact database tools. files_N.json: entries for db_write_files (sets, at most 40 files and
+    700 KB a call); deletes_N.json: ops for db_write (at most 40 a call). Apply every files_N first, then deletes_N:
+    nothing is deleted before its replacement exists. Journal and snapshot documents are written once and never
+    edited, so an existing one is always at version 1."""
+    folder = Path(folder).resolve()
     (folder / "d").mkdir(parents=True, exist_ok=True)
-    ops = []
+    sets, dels = [], []
     for op, coll, doc_id, body in writes:
-        e = {"op": op, "collection": coll, "doc_id": doc_id}
+        path = f"{coll}/{doc_id}"
         if op == "set":
+            f = folder / "d" / f"{coll}__{doc_id}.json"
             if isinstance(body, str):
-                e["file_path"] = body
+                f.write_bytes(Path(body).read_bytes())
             else:
-                f = folder / "d" / f"{coll}__{doc_id}.json"
-                f.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
-                e["file_path"] = str(f)
+                f.write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            sets.append(({"op": "set", "path": path, "file_path": str(f)}, f.stat().st_size))
         else:
-            e["if_version"] = 1                            # journal and snapshot documents are never edited
-        ops.append(e)
+            dels.append({"op": "delete", "path": path, "ifVersion": 1})
+    out, group, size = [], [], 0
+    for e, n in sets:
+        if group and (len(group) >= 40 or size + n > 700_000):
+            out.append(group); group, size = [], 0
+        group.append(e); size += n
+    if group:
+        out.append(group)
     files = []
-    for i in range(0, len(ops), 40):
-        f = folder / f"batch_{i // 40 + 1}.json"
-        f.write_text(json.dumps(ops[i:i + 40], ensure_ascii=False), encoding="utf-8")
+    for i, g in enumerate(out, 1):
+        f = folder / f"files_{i}.json"
+        f.write_text(json.dumps(g, ensure_ascii=False), encoding="utf-8")
+        files.append(str(f))
+    for i in range(0, len(dels), 40):
+        f = folder / f"deletes_{i // 40 + 1}.json"
+        f.write_text(json.dumps(dels[i:i + 40], ensure_ascii=False), encoding="utf-8")
         files.append(str(f))
     return files
 
@@ -644,7 +668,7 @@ def main():
     ap.add_argument("--no-options", action="store_true", help="skip the options section")
     ap.add_argument("--open", help="folder of open journal entries saved from the page's \"open\" collection")
     ap.add_argument("--snaps", help="folder of current snapshot documents (older ones are deleted after this run)")
-    ap.add_argument("--writes", help="folder for the database write batches (batch_N.json) to apply after an OK")
+    ap.add_argument("--writes", help="folder for the database write plan (files_N.json, then deletes_N.json) to apply after an OK")
     ap.add_argument("--now", help='replay as of an IST time, e.g. "2026-12-18 14:20" (testing)')
     a = ap.parse_args()
 
@@ -786,7 +810,7 @@ def main():
     writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + writes + [("delete", "snaps", d, None) for d in old_snaps]
     files = write_batches(a.writes, writes) if a.writes else []
     print(f"OK {doc_id} {doc['mode']} · {counts} · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
-          f" · {Path(a.out).stat().st_size // 1024} KB · batches: {' '.join(files) or 'none'}")
+          f" · {Path(a.out).stat().st_size // 1024} KB · apply in order: {' '.join(files) or 'none'}")
 
 
 if __name__ == "__main__":
