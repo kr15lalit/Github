@@ -620,6 +620,13 @@ def score_rec(rec, data, bars, now):
             "closedOn": str(now.date())}, None
 
 
+def opt_expiry_ok(expiry, now):
+    try:
+        return pd.Timestamp(expiry).date() >= now.date()
+    except Exception:
+        return False
+
+
 def write_batches(folder, writes):
     """Plan files for the artifact database tools. files_N.json: entries for db_write_files (sets, at most 40 files and
     700 KB a call); deletes_N.json: ops for db_write (at most 40 a call). Apply every files_N first, then deletes_N:
@@ -667,6 +674,7 @@ def main():
     ap.add_argument("--options", help="folder of saved option trades (the page's \"options\" collection)")
     ap.add_argument("--no-options", action="store_true", help="skip the options section")
     ap.add_argument("--open", help="folder of open journal entries saved from the page's \"open\" collection")
+    ap.add_argument("--iv", help="db_list file (or folder) of the page's \"iv\" collection: one document of ATM IVs per day")
     ap.add_argument("--snaps", help="folder of current snapshot documents (older ones are deleted after this run)")
     ap.add_argument("--writes", help="folder for the database write plan (files_N.json, then deletes_N.json) to apply after an OK")
     ap.add_argument("--now", help='replay as of an IST time, e.g. "2026-12-18 14:20" (testing)')
@@ -696,6 +704,18 @@ def main():
     positions = load_positions(a.positions)
     open_recs = load_docs(a.open)
     opt_trades = [{**d, "id": k} for k, d in load_docs(a.options).items() if d.get("status", "open") == "open"]
+    iv_docs = load_docs(a.iv)                                  # {"2026-12-28": {"NIFTY": 12.9, ...}, ...}
+    iv_hist = {}
+    for day in sorted(iv_docs)[-260:]:
+        for u, x in (iv_docs[day].get("iv") or {}).items():
+            if isinstance(x, (int, float)) and x > 0:
+                iv_hist.setdefault(u, []).append(float(x))
+    snaps_prev = load_docs(a.snaps)
+    last_snap = snaps_prev[max(snaps_prev)] if snaps_prev else {}
+    today = str(now.date())
+    # one positional option idea per underlying and expiry: keys already used, carried from snapshot to snapshot
+    opt_seen = {k for k in (last_snap.get("optSeen") or []) if isinstance(k, str) and opt_expiry_ok(k.split("|")[-1], now)}
+    opt_seen |= {f"{r.get('t')}|{r.get('expiry')}" for r in open_recs.values() if r.get("mode") == "opt"}
 
     swing_t = sorted({r["ticker"] for k in cands for r in cands[k]})
     pos_t = sorted({str(p["t"]).upper().strip() for p in positions})
@@ -771,7 +791,7 @@ def main():
         opt_open = {k: v for k, v in open_recs.items() if v.get("mode") in ("opt", "optx")}
         try:
             opt_section, onew, oclosed, oprog = options_live.build_options(
-                rows, lambda t: bars.get(t) or get_bars(t)[1], data, now, intra, opt_trades, opt_open, live)
+                rows, lambda t: bars.get(t) or get_bars(t)[1], data, now, intra, opt_trades, opt_open, live, iv_hist)
         except Exception as e:                                 # options must never break the stock update
             opt_section, onew, oclosed, oprog = {"error": f"Options update failed: {e}"}, {}, {}, {}
         for rid, out in oclosed.items():
@@ -782,6 +802,12 @@ def main():
             if rid not in oclosed:
                 journal.append({**rec, "id": rid, **oprog.get(rid, {})})
         if live:
+            for rid in [r for r, rec in onew.items() if rec.get("mode") == "opt"]:
+                key = f"{onew[rid]['t']}|{onew[rid]['expiry']}"
+                if key in opt_seen:
+                    del onew[rid]                              # already had an idea for this underlying and expiry
+                else:
+                    opt_seen.add(key)
             for rid, rec in onew.items():
                 writes.append(("set", "open", rid, rec))
                 journal.append(rec)
@@ -804,6 +830,12 @@ def main():
     for c in pos:
         for o in c["options"]:
             o.pop("checks", None)
+    doc["optSeen"] = sorted(opt_seen)
+    if isinstance(opt_section, dict) and not opt_section.get("error") and now.time() >= dtime(15, 0) and today not in iv_docs:
+        ivs = {it["u"]: it["overview"]["atmIV"] for it in (opt_section.get("indices") or []) + (opt_section.get("stocks") or [])
+               if it.get("overview") and it["overview"].get("atmIV")}
+        if ivs:
+            writes.append(("set", "iv", today, {"date": today, "at": now.strftime("%H:%M"), "iv": ivs}))
     Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     doc_id = now.strftime("%Y-%m-%d_%H%M")
     old_snaps = [d for d in load_docs(a.snaps) if d != doc_id]
