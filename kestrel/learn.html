@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f6f7fb" />
+  <title>Learn swing trading in 3 steps · Kestrel</title>
+  <meta name="description" content="A 5-minute guide: read the market, find a strong stock, and plan the trade, with a position-size calculator and a 10-point checklist." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Kestrel" />
+  <meta property="og:title" content="Learn swing trading in 3 steps · Kestrel" />
+  <meta property="og:description" content="A 5-minute guide: read the market, find a strong stock, and plan the trade, with a position-size calculator and a 10-point checklist." />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("kestrel-theme")||"light"}catch(e){}</script>
+  <link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body class="has-bnav" data-page="learn">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="k-top">
+    <div class="k-top-in">
+      <a class="k-brand" href="index.html" aria-label="Kestrel home"><img src="assets/logo.svg" alt="" />Kestrel</a>
+      <nav class="k-links" aria-label="Primary"><a href="index.html" data-nav="today">Today</a><a href="screener.html" data-nav="screener">Screener</a><a href="screener.html?view=sectors" data-nav="sectors">Sectors</a><a href="learn.html" data-nav="learn">Learn</a></nav>
+      <div class="k-search search" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" autocomplete="off" placeholder="Search any stock, e.g. TCS" aria-label="Search any stock and open its chart" />
+        <kbd>/</kbd>
+        <div class="suggest" id="suggest" hidden></div>
+      </div>
+      <div class="k-right"><span class="k-date" id="kDate" hidden></span><button class="theme-tog" type="button" aria-label="Switch to dark mode" title="Dark mode"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>
+    </div>
+  </header>
+
+  <main id="main-content" class="l-wrap">
+    <h1>Swing trading in 3 steps</h1>
+    <p class="l-lead">About 5 minutes. Each step links to the part of Kestrel that does it for you.</p>
+    <details class="l-step" id="market" open>
+        <summary><span class="n">1</span><span class="lst"><b>Read the market</b><span>Is it a good time to buy at all?</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="l-body"><p>Most stocks follow the market. Before looking for a trade, check whether it's a good time to buy at all. The banner at the top of <a href="index.html">Today</a> does this for you, using <b>breadth</b>: how many stocks are in uptrends.</p>
+          <div class="l-lights">
+            <div style="background:var(--pos-bg)"><b>Green</b>Above 200-day at 50%+ and rising. Trade good setups normally.</div>
+            <div style="background:var(--amber-bg)"><b>Amber</b>Mixed. Trade smaller, only the strongest stocks.</div>
+            <div style="background:var(--neg-bg)"><b>Red</b>Most stocks falling. Wait, or trade very small.</div>
+          </div>
+          <h3>The two numbers that matter</h3>
+          <ul>
+            <li><b>Above 200-day average:</b> the share of stocks in long-term uptrends. Above 60% is a healthy market; below 40% means most stocks are falling.</li>
+            <li><b>Above 20-day average:</b> short-term health. Watch its direction: 45% and rising beats 55% and falling.</li>
+          </ul>
+          <p>Then look at <b>Strongest sectors</b> on Today. Strong stocks in strong sectors give the best odds.</p>
+          <a class="l-go" href="index.html">See today's market →</a></div>
+      </details>
+    <details class="l-step" id="find">
+        <summary><span class="n">2</span><span class="lst"><b>Find a strong stock</b><span>Strong stocks in strong sectors, near support</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="l-body"><p>Use a one-tap scan in the <a href="screener.html">Screener</a>. Each one applies Kestrel's rules to every NSE stock:</p>
+          <ul>
+            <li><a href="screener.html?preset=pull"><b>Pullbacks</b></a>: strong stocks in an uptrend that have dipped back towards their 20-day average. Lower risk, because support is close.</li>
+            <li><a href="screener.html?preset=bosetup"><b>Breakouts</b></a>: stocks that just broke out of a sideways base on big volume and still hold above it.</li>
+          </ul>
+          <h3>What "strong" means</h3>
+          <ul>
+            <li><b>Stage 2 uptrend:</b> price above a rising 50- and 200-day average, with higher highs and higher lows. Kestrel scores this out of 7; look for 6 or 7.</li>
+            <li><b>RS rank 80+:</b> the stock has done better than 80% of all stocks over the last 3 to 12 months.</li>
+            <li><b>Near its high:</b> within about 15% of its 52-week high. Leaders rarely sit far below their highs.</li>
+          </ul>
+          <h3>Then open the chart</h3>
+          <p>Tap a stock. Its page shows the chart and a <b>swing checklist</b>. Keep it only if:</p>
+          <ul>
+            <li>The dip is calm: small candles and low volume. Big red volume bars are a warning.</li>
+            <li>There is a clear support level just below the price (20-day average, 50-day average or a recent low). That is where your stop will go.</li>
+            <li>The weekly chart (switch to Weekly) also points up.</li>
+            <li>Results are not due in the next 2 weeks. A bad result can wipe out a trade overnight.</li>
+          </ul>
+          <p>Add the best 3 to 5 to a watchlist with the coloured dots in the Screener.</p>
+          <a class="l-go" href="screener.html?preset=pull">Open the Pullbacks scan →</a></div>
+      </details>
+    <details class="l-step" id="plan">
+        <summary><span class="n">3</span><span class="lst"><b>Plan the trade</b><span>Stop, size and target before you buy</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="l-body"><p>Decide where you get out <b>before</b> you buy. Most traders lose money because they skip this step.</p>
+          <table class="gt">
+            <thead><tr><th>Item</th><th>Rule</th></tr></thead>
+            <tbody>
+              <tr><td><b>Stop-loss</b></td><td>Just below support (20-day average, swing low or breakout level), ideally no more than <b>5–8%</b> below your entry</td></tr>
+              <tr><td><b>Target</b></td><td>At least <b>2x your risk</b>. Risk 5%, aim for about 10%</td></tr>
+              <tr><td><b>Size</b></td><td>Risk at most <b>1% of your money</b> on one trade. Use the calculator below</td></tr>
+              <tr><td><b>Order</b></td><td>A stop-limit buy (SL-L or GTT) just above the latest high, so you only buy once price proves itself</td></tr>
+              <tr><td><b>Gap rule</b></td><td>If it opens far above your entry, skip it: the stop is now too far away</td></tr>
+              <tr><td><b>Validity</b></td><td>About 3 sessions. Not triggered? Cancel and check again</td></tr>
+            </tbody>
+          </table>
+          <form class="calc" id="calc" onsubmit="return false" aria-labelledby="calcTitle">
+            <h3 id="calcTitle">Position-size calculator</h3>
+            <div class="calc-grid">
+              <label class="field">Capital (₹)<input type="number" id="cCap" min="0" step="any" value="500000" /></label>
+              <label class="field">Risk per trade (%)<input type="number" id="cRisk" min="0.1" max="5" step="0.1" value="1" /></label>
+              <label class="field">Entry price (₹)<input type="number" id="cEntry" min="0" step="any" value="500" /></label>
+              <label class="field">Stop-loss price (₹)<input type="number" id="cStop" min="0" step="any" value="470" /></label>
+            </div>
+            <div class="calc-out" id="calcOut" aria-live="polite"></div>
+          </form>
+          <h3>Once you're in</h3>
+          <ul>
+            <li><b>Exit straight away</b> if the stop is hit. No hoping.</li>
+            <li>At <b>2x your risk</b>, sell half and move the stop on the rest to your entry price.</li>
+            <li>Trail the rest: exit if it <b>closes below the 20-day average</b>.</li>
+            <li>Exit early on a big high-volume drop, or if the market turns red.</li>
+          </ul>
+          <section class="ck-card" id="checklist" aria-labelledby="ckTitle">
+            <div class="check-head"><h3 id="ckTitle" style="margin:0">The 10-point checklist</h3><div class="score"><b id="ckScore">0</b>/10<span id="ckVerdict">Tick what the stock passes</span></div></div>
+            <p class="caption">Look for at least 8 of 10 before trading. Your ticks reset when you leave the page.</p>
+            <ol class="ck" id="ck">
+              <li><label><input type="checkbox" />Market: above 200-day at 50% or more and rising</label></li>
+              <li><label><input type="checkbox" />Sector is one of the strongest 5</label></li>
+              <li><label><input type="checkbox" />Stage 2 score 6–7</label></li>
+              <li><label><input type="checkbox" />RS 80+ and rising</label></li>
+              <li><label><input type="checkbox" />Within 15% of the 52-week high</label></li>
+              <li><label><input type="checkbox" />0–5% above the 20-day average (near support)</label></li>
+              <li><label><input type="checkbox" />RSI 50–65 and turning up</label></li>
+              <li><label><input type="checkbox" />Calm, low-volume dip, or a breakout on 1.5x+ volume</label></li>
+              <li><label><input type="checkbox" />No results within 2 weeks</label></li>
+              <li><label><input type="checkbox" />A clear stop giving at least 2:1 reward-to-risk</label></li>
+            </ol>
+            <button class="btn" type="button" id="ckReset">Reset checklist</button>
+          </section>
+          <p class="t-note">Even good setups often win only about half the time. You make money because winners are bigger than losers. Practise on paper for a few weeks first.</p></div>
+      </details>
+
+    <section class="t-sec" aria-labelledby="glH" style="margin-top:10px">
+      <div class="t-h"><h2 id="glH">Words you will see</h2></div>
+      <div class="gloss-chips" role="group" aria-label="Glossary"><button type="button" class="kchip" data-g="0" aria-pressed="false">RS rank</button><button type="button" class="kchip" data-g="1" aria-pressed="false">Stage 2</button><button type="button" class="kchip" data-g="2" aria-pressed="false">EMA</button><button type="button" class="kchip" data-g="3" aria-pressed="false">RSI</button><button type="button" class="kchip" data-g="4" aria-pressed="false">Breadth</button><button type="button" class="kchip" data-g="5" aria-pressed="false">Pullback</button><button type="button" class="kchip" data-g="6" aria-pressed="false">Breakout</button><button type="button" class="kchip" data-g="7" aria-pressed="false">Stop-loss</button><button type="button" class="kchip" data-g="8" aria-pressed="false">Support</button><button type="button" class="kchip" data-g="9" aria-pressed="false">Volume spike</button><button type="button" class="kchip" data-g="10" aria-pressed="false">Pivot</button><button type="button" class="kchip" data-g="11" aria-pressed="false">Turnover</button></div>
+      <p class="gloss-def" id="glDef" aria-live="polite" hidden></p>
+    </section>
+
+    <section class="t-sec" aria-labelledby="refH">
+      <div class="t-h"><h2 id="refH">Go deeper</h2><a href="guide.html">Full reference</a></div>
+      <div class="gloss-chips"><a class="kchip" href="guide.html#stages">The four stages of a stock</a><a class="kchip" href="guide.html#market">Every breadth tile explained</a><a class="kchip" href="guide.html#sectors">Sector rotation dashboards</a><a class="kchip" href="guide.html#scans">All scans and filters</a><a class="kchip" href="guide.html#columns">Every screener column</a><a class="kchip" href="guide.html#indicators">Indicators in depth</a><a class="kchip" href="guide.html#chart">Using the chart and drawing tools</a><a class="kchip" href="guide.html#ai">AI analysis</a><a class="kchip" href="guide.html#lists">Watchlists, notes and templates</a><a class="kchip" href="guide.html#recipes">Proven screen recipes</a><a class="kchip" href="guide.html#risk">Managing risk</a><a class="kchip" href="guide.html#mistakes">Common mistakes</a><a class="kchip" href="guide.html#faq">Questions and answers</a><a class="kchip" href="guide.html#data">Where the data comes from</a></div>
+    </section>
+
+    <div class="callout"><b>Educational, not investment advice.</b> Kestrel measures what charts show; it does not predict prices or tell you what to buy. Do your own research, and consult a SEBI-registered adviser before investing.</div>
+  </main>
+  <footer class="k-foot">
+    <span>Kestrel is an educational research tool. End-of-day data, for information only. Not investment advice.</span>
+    <nav><a href="learn.html">Learn</a><a href="guide.html">Full reference</a><a href="screener.html?open=feedback">Feedback</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+  </footer>
+  <nav class="k-bnav" aria-label="Primary"><a href="index.html" data-nav="today"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7v9H5v-9"/></svg>Today</a><a href="screener.html" data-nav="screener"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>Screener</a><a href="screener.html?view=sectors" data-nav="sectors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Sectors</a><a href="learn.html" data-nav="learn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Learn</a></nav>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/shell.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const $ = (s) => document.querySelector(s);
+    const G = [["RS rank", "Relative strength: how the stock has done over 3, 6 and 12 months compared with every other stock, from 1 to 99. 80+ means it beat 80% of stocks."], ["Stage 2", "The rising phase of a stock's cycle: price above a rising long-term average, making higher highs and higher lows. Stage 1 is basing, 3 is topping, 4 is falling."], ["EMA", "Exponential moving average: the average price over a number of days, weighted towards recent days. The 20-day shows the short-term trend, the 200-day the long-term trend."], ["RSI", "Relative Strength Index (0\u2013100): compares recent gains and losses. 50\u201370 is healthy momentum, above 75 is stretched, below 40 is weak."], ["Breadth", "How many stocks take part in a market move. If the Nifty rises but most stocks fall, breadth is weak."], ["Pullback", "A short dip within an uptrend, often back to the 20-day average, before the trend continues."], ["Breakout", "A close above the top of a sideways base, ideally on much higher volume than normal."], ["Stop-loss", "The price at which you sell to cap your loss if the trade goes wrong. Decide it before you buy."], ["Support", "A price area where buyers have stepped in before, such as a moving average or a recent low."], ["Volume spike", "Volume well above its recent average. On an up day it suggests big buyers; on a down day, big sellers."], ["Pivot", "A level worked out from yesterday's high, low and close. Trading above it shows short-term buying pressure."], ["Turnover", "The value of shares traded in a session. Higher turnover makes a stock easier to buy and sell."]];
+    // Open the step named in the address (learn.html#plan)
+    function openHash() { const el = location.hash && document.getElementById(location.hash.slice(1)); if (el && el.tagName === "DETAILS") { el.open = true; el.scrollIntoView({ block: "start" }); } }
+    addEventListener("hashchange", openHash); openHash();
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-g]"); if (!b) return;
+      const on = b.getAttribute("aria-pressed") !== "true";
+      document.querySelectorAll("[data-g]").forEach((x) => x.setAttribute("aria-pressed", "false"));
+      b.setAttribute("aria-pressed", String(on));
+      const g = G[+b.dataset.g]; $("#glDef").hidden = !on;
+      if (on) { $("#glDef").textContent = ""; const s = document.createElement("b"); s.textContent = g[0] + ": "; $("#glDef").append(s, g[1]); }
+    });
+    const inr = (n, d = 0) => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: d });
+    function calc() {
+      const cap = +$("#cCap").value, riskPct = +$("#cRisk").value, entry = +$("#cEntry").value, stop = +$("#cStop").value, out = $("#calcOut");
+      if (!(cap > 0 && riskPct > 0 && entry > 0 && stop > 0)) { out.innerHTML = '<p class="caption">Fill in all four values.</p>'; return; }
+      if (stop >= entry) { out.innerHTML = '<p class="warn">The stop-loss must be below the entry price for a long trade.</p>'; return; }
+      const riskAmt = cap * riskPct / 100, per = entry - stop, stopPct = per / entry * 100;
+      const shares = Math.floor(riskAmt / per), capped = shares * entry > cap, sh = capped ? Math.floor(cap / entry) : shares;
+      const notes = [];
+      if (stopPct > 8) notes.push(`Your stop is ${stopPct.toFixed(1)}% away, wider than the 5–8% guideline. Consider a tighter setup or skipping it.`);
+      if (capped) notes.push("The risk-based size needs more money than your capital, so it's capped at what you can afford.");
+      out.innerHTML = `<div class="calc-res">
+          <div><span>Max risk</span><b>${inr(riskAmt)}</b></div>
+          <div><span>Risk per share</span><b>${inr(per, 2)} <small>(${stopPct.toFixed(1)}%)</small></b></div>
+          <div class="big"><span>Shares to buy</span><b>${sh.toLocaleString("en-IN")}</b></div>
+          <div><span>Position value</span><b>${inr(sh * entry)} <small>(${(sh * entry / cap * 100).toFixed(1)}% of capital)</small></b></div>
+          <div><span>Target at 2x risk</span><b>${inr(entry + 2 * per, 2)}</b></div>
+          <div><span>Target at 3x risk</span><b>${inr(entry + 3 * per, 2)}</b></div>
+        </div>${notes.map((n) => `<p class="warn">${n}</p>`).join("")}`;
+    }
+    ["#cCap", "#cRisk", "#cEntry", "#cStop"].forEach((id) => $(id).addEventListener("input", calc));
+    calc();
+    const boxes = [...document.querySelectorAll("#ck input")];
+    function score() {
+      const n = boxes.filter((b) => b.checked).length;
+      $("#ckScore").textContent = n;
+      $("#ckVerdict").textContent = n === 0 ? "Tick what the stock passes" : n >= 8 ? "Meets the bar: plan the trade" : n >= 6 ? "Close: wait for more confirmation" : "Weak: probably skip";
+    }
+    boxes.forEach((b) => b.addEventListener("change", score));
+    $("#ckReset").addEventListener("click", () => { boxes.forEach((b) => (b.checked = false)); score(); });
+  })();
+  </script>
+  <script src="assets/theme.js"></script>
+</body>
+</html>

@@ -2,188 +2,168 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0d0d0f" />
-  <title>Kestrel · Stock screener for Indian & US equities</title>
-  <meta name="description" content="Kestrel is a technical stock screener: market breadth, trend and momentum scans, breakouts, Stage 2 scoring, sector rotation and relative-strength ranking in one workspace." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f6f7fb" />
+  <title>Kestrel · Today's market and swing setups (NSE)</title>
+  <meta name="description" content="Is today a good day to buy? Market breadth, today's swing setups, the strongest sectors and one-tap scans for every NSE stock." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Kestrel" />
-  <meta property="og:title" content="Kestrel · Spot strength before the crowd" />
-  <meta property="og:description" content="Breadth, breakouts, sector rotation and relative strength for Indian and US equities." />
+  <meta property="og:title" content="Kestrel · Today's market and swing setups (NSE)" />
+  <meta property="og:description" content="Is today a good day to buy? Market breadth, today's swing setups, the strongest sectors and one-tap scans for every NSE stock." />
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <script>
-    try { document.documentElement.dataset.theme = localStorage.getItem("kestrel-theme") || "light"; } catch (e) {}
-    // Returning visitors who chose "skip intro" go straight to the app.
-    try { if (localStorage.getItem("kestrel-skip-intro") === "1" && !/[?&]stay=1/.test(location.search)) location.replace("screener.html"); } catch (e) {}
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("kestrel-theme")||"light"}catch(e){}</script>
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
-<body>
+<body class="has-bnav" data-page="today">
   <a class="skip-link" href="#main-content">Skip to main content</a>
-
-  <header class="site-nav">
-    <a class="brand" href="index.html?stay=1"><img src="assets/logo.svg" alt="" /><span>Kes<b>trel</b></span></a>
-    <nav aria-label="Primary">
-      <a class="on" href="index.html?stay=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span class="long">Overview</span><span class="short">Home</span></a>
-      <a href="screener.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>Screener</a>
-      <a href="cheat.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span class="long">Cheat Filter</span><span class="short">Cheat</span></a>
-      <a href="playbook.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span class="long">Swing playbook</span><span class="short">Playbook</span></a>
-      <a href="guide.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
-    </nav>
-      <button class="theme-tog" type="button" aria-label="Switch to dark mode" title="Dark mode"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  <header class="k-top">
+    <div class="k-top-in">
+      <a class="k-brand" href="index.html" aria-label="Kestrel home"><img src="assets/logo.svg" alt="" />Kestrel</a>
+      <nav class="k-links" aria-label="Primary"><a href="index.html" data-nav="today">Today</a><a href="screener.html" data-nav="screener">Screener</a><a href="screener.html?view=sectors" data-nav="sectors">Sectors</a><a href="learn.html" data-nav="learn">Learn</a></nav>
+      <div class="k-search search" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" autocomplete="off" placeholder="Search any stock, e.g. TCS" aria-label="Search any stock and open its chart" />
+        <kbd>/</kbd>
+        <div class="suggest" id="suggest" hidden></div>
+      </div>
+      <div class="k-right"><span class="k-date" id="kDate" hidden></span><button class="theme-tog" type="button" aria-label="Switch to dark mode" title="Dark mode"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>
+    </div>
   </header>
 
-  <main id="main-content">
-    <section class="lp-hero">
-      <div class="inner">
-        <div class="kicker">Indian &amp; US equities · Technical screener · <span id="sessionLbl">End of day</span></div>
-        <h1>Spot strength <span class="grad-text">before the crowd.</span></h1>
-        <p class="lead">Market breadth, trend and momentum scans, base breakouts, Stage 2 scoring, sector rotation and relative-strength ranks — computed every evening, in one fast workspace.</p>
-        <div class="lp-search" role="search">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="lpSearch" type="search" autocomplete="off" placeholder="Search any stock — e.g. Prince Pipes, TCS, Adobe" aria-label="Search any stock and open its chart" />
-          <div class="suggest" id="lpSuggest" hidden></div>
+  <main id="main-content" class="t-wrap">
+    <div class="t-col">
+      <section class="verdict" id="verdict" aria-live="polite"><div class="skel" style="min-height:120px"></div></section>
+      <section class="t-sec" aria-label="Indices"><div class="t-idx" id="idx"></div></section>
+      <section class="t-sec" aria-labelledby="setH">
+        <div class="t-h"><h2 id="setH">Today's swing setups</h2><a id="allLink" href="screener.html?preset=pull">See all in the Screener</a></div>
+        <p class="t-sub" id="setSub">Stocks that pass Kestrel's swing rules after the last close.</p>
+        <div class="t-tabs" role="group" aria-label="Setup type">
+          <button type="button" class="kchip" data-tab="pull" aria-pressed="true">Pullbacks <small id="nPull"></small></button>
+          <button type="button" class="kchip" data-tab="bo" aria-pressed="false">Breakouts <small id="nBo"></small></button>
         </div>
-        <div class="cta">
-          <a class="btn pill-light" href="screener.html">Open the screener →</a>
-          <a class="btn pill-outline" href="cheat.html">⚡ Cheat Filter</a>
-          <a class="btn pill-outline" href="playbook.html">Find a swing trade</a>
-          <a class="btn pill-outline" href="guide.html">How to use it</a>
-        </div>
-        <div class="lp-stats" aria-live="polite">
-          <div><b id="stStocks">—</b><span>Stocks scanned</span></div>
-          <div><b id="stCols">40+</b><span>Data points per stock</span></div>
-          <div><b id="stScans">12</b><span>One-click scans</span></div>
-          <div><b id="stBo">—</b><span>Breakouts (20 bars)</span></div>
-        </div>
-      </div>
-    </section>
-    <div class="lp-slant" aria-hidden="true"></div>
-
-    <div class="lp-body">
-      <section class="lp-meters" aria-label="Market breadth today">
-        <div class="meter"><div class="kicker">Participation · 20 EMA</div><b id="m1">—</b><div class="bar"><i id="m1b" style="width:0"></i></div><small>Share of stocks above their 20-day EMA</small></div>
-        <div class="meter"><div class="kicker">Trend · 200 EMA</div><b id="m2">—</b><div class="bar"><i id="m2b" style="width:0"></i></div><small>Share of stocks in a long-term uptrend</small></div>
-        <div class="meter"><div class="kicker">Momentum · RSI &gt; 60</div><b id="m3">—</b><div class="bar"><i id="m3b" style="width:0"></i></div><small>Share of stocks with strong momentum</small></div>
+        <div class="setups" id="setups"><div class="skel"></div><div class="skel"></div></div>
+        <p class="t-note">These are stocks that match fixed rules, not recommendations. Open a stock for its chart and checklist, and plan your own entry and stop. <a href="learn.html#plan">How to plan a trade</a></p>
       </section>
-
-      <section class="lp-section">
-        <div class="kicker">Live scan counts · NSE</div>
-        <h2>What today's <span class="grad-text">scans found.</span></h2>
-        <p class="sub">How many stocks pass each one-click scan right now. Tap a scan to open the matching list in the screener.</p>
-        <div class="lp-scans" id="scanCounts"></div>
-      </section>
-
-      <section class="lp-section">
-        <div class="kicker">Latest session · <span id="sessionLbl2">—</span></div>
-        <h2>Today's <span class="grad-text">strongest movers.</span></h2>
-        <p class="sub">A live excerpt of the results table — the full screener shows 40+ data points per stock across every name in the universe.</p>
-        <div class="lp-movers"><table class="grid" id="movers"></table></div>
-      </section>
-
-      <section class="lp-final">
-        <div class="kicker" style="color:#9a9aa8">Free · No sign-up · Works on mobile</div>
-        <h2>Your next watchlist is <span class="grad-text">one click away.</span></h2>
-        <div class="cta" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-          <a class="btn pill-light" href="screener.html">Open the screener →</a>
-          <label style="display:flex;gap:8px;align-items:center;color:#cfcfda;font-size:15px"><input type="checkbox" id="skipIntro" /> Skip this page next time</label>
-        </div>
-      </section>
-
-      <footer class="site-foot">
-        <span>© <span id="yr"></span> Kestrel. Market data is delayed end-of-day and for informational purposes only — not investment advice.</span>
-        <nav><a href="screener.html?open=feedback">Feedback</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
-      </footer>
     </div>
+    <div class="t-col">
+      <section class="t-sec" aria-labelledby="brH">
+        <div class="t-h"><h2 id="brH">Market breadth</h2><a href="screener.html?open=health">History</a></div>
+        <div class="bstats" id="breadth"></div>
+      </section>
+      <section class="t-sec" aria-labelledby="secH">
+        <div class="t-h"><h2 id="secH">Strongest sectors</h2><a href="screener.html?view=sectors">All sectors</a></div>
+        <div class="secs" id="secs"></div>
+      </section>
+      <a class="learn-cta" href="learn.html"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></span><span style="flex:1"><b>New here? Learn it in 3 steps</b><span>Read the market, find a strong stock, plan the trade</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+    </div>
+    <section class="t-sec scans" aria-labelledby="scH">
+      <div class="t-h"><h2 id="scH">One-tap scans</h2><a href="screener.html">Open the Screener</a></div>
+      <div class="scan-grid" id="scans"></div>
+    </section>
   </main>
-
-  <button class="to-top" id="toTop" hidden aria-label="Back to top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  <footer class="k-foot">
+    <span>Kestrel is an educational research tool. End-of-day data, for information only. Not investment advice.</span>
+    <nav><a href="learn.html">Learn</a><a href="guide.html">Full reference</a><a href="screener.html?open=feedback">Feedback</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+  </footer>
+  <nav class="k-bnav" aria-label="Primary"><a href="index.html" data-nav="today"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7v9H5v-9"/></svg>Today</a><a href="screener.html" data-nav="screener"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>Screener</a><a href="screener.html?view=sectors" data-nav="sectors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Sectors</a><a href="learn.html" data-nav="learn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Learn</a></nav>
 
   <script src="assets/data.js"></script>
+  <script src="assets/rules.js"></script>
+  <script src="assets/shell.js"></script>
   <script>
   (async function () {
-    const D = Kestrel.data, $ = (s) => document.querySelector(s);
-    $("#yr").textContent = new Date().getFullYear();
-    try { $("#skipIntro").checked = localStorage.getItem("kestrel-skip-intro") === "1"; } catch (e) {}
-    $("#skipIntro").addEventListener("change", (e) => { try { localStorage.setItem("kestrel-skip-intro", e.target.checked ? "1" : "0"); } catch (er) {} });
-    const top = $("#toTop");
-    addEventListener("scroll", () => { top.hidden = scrollY < 600; }, { passive: true });
-    top.addEventListener("click", () => scrollTo({ top: 0, behavior: "smooth" }));
-
-    // ---- Search any stock → open its chart in the screener ----
-    const pool = [];
-    const addPool = (data, m) => data.rows.forEach((r) => pool.push({ t: r.ticker, n: r.name, chg: r.chg, turn: r.turnover, m }));
-    let usLoaded = false, hl = -1;
-    const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const go = (x) => { location.href = `screener.html?${x.m === "US" ? "market=US&" : ""}stock=${encodeURIComponent(x.t)}`; };
-    function matches(q) {
-      const qs = squash(q);
-      const score = (x) => {
-        const t = x.t.toLowerCase(), n = x.n.toLowerCase();
-        if (t === q) return 0;
-        if (t.startsWith(q)) return 1;
-        if (n.startsWith(q) || n.includes(" " + q)) return 2;
-        if (n.includes(q) || (qs.length > 2 && (squash(n).includes(qs) || squash(t).includes(qs)))) return 3;
-        return -1;
-      };
-      return pool.map((x) => [score(x), x]).filter(([s]) => s >= 0).sort((a, b) => a[0] - b[0] || b[1].turn - a[1].turn).slice(0, 8).map(([, x]) => x);
-    }
-    function showSuggest() {
-      const q = $("#lpSearch").value.trim().toLowerCase(), box = $("#lpSuggest");
-      if (!q) { box.hidden = true; return; }
-      const m = matches(q);
-      box.innerHTML = m.length ? m.map((x, i) => `<button data-i="${i}" class="${i === hl ? "hl" : ""}"><span class="t">${escH(x.t)}</span><span class="n">${escH(x.n)}</span><span class="mk">${x.m === "US" ? "US" : "NSE"}</span></button>`).join("")
-        : `<div class="suggest-empty">No stock matches “${escH(q)}”. Very new listings appear after about 60 trading days.</div>`;
-      box._m = m; box.hidden = false;
-    }
-    $("#lpSearch").addEventListener("focus", async () => {
-      if (usLoaded) return; usLoaded = true;
-      try { addPool(await D.load("US", "daily"), "US"); } catch (e) { /* US list optional */ }
-    });
-    $("#lpSearch").addEventListener("input", () => { hl = -1; showSuggest(); });
-    $("#lpSearch").addEventListener("keydown", (e) => {
-      const m = $("#lpSuggest")._m || [];
-      if (e.key === "ArrowDown") { e.preventDefault(); hl = Math.min(m.length - 1, hl + 1); showSuggest(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); hl = Math.max(-1, hl - 1); showSuggest(); }
-      else if (e.key === "Enter" && m.length) { e.preventDefault(); go(m[hl >= 0 ? hl : 0]); }
-      else if (e.key === "Escape") $("#lpSuggest").hidden = true;
-    });
-    $("#lpSuggest").addEventListener("click", (e) => { const btn = e.target.closest("button[data-i]"); if (btn) go($("#lpSuggest")._m[+btn.dataset.i]); });
-    document.addEventListener("click", (e) => { if (!e.target.closest(".lp-search")) $("#lpSuggest").hidden = true; });
-
-    const d = await D.load("IN", "daily");
-    addPool(d, "IN");
-    const b = Object.fromEntries(d.breadth.map((x) => [x.key, x]));
+    "use strict";
+    const D = Kestrel.data, K = Kestrel.rules, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const nf = (n, d = 1) => Number(n).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+    const sg = (n, d = 1) => (n > 0 ? "+" : n < 0 ? "−" : "") + nf(Math.abs(n), d) + "%";
+    const pc = (n) => n >= 0 ? "pos-t" : "neg-t";
+    let d;
+    try { d = await D.load("IN", "daily"); }
+    catch (e) { $("#verdict").innerHTML = "<p>Couldn't load market data. Please refresh the page.</p>"; return; }
+    const B = Object.fromEntries(d.breadth.map((b) => [b.key, b]));
     const asOf = D.asOf(d);
-    $("#sessionLbl").textContent = (d.source === "demo" ? "Demo data · " : "") + asOf.close + (d.provisional ? " · provisional" : "") + (asOf.updated ? " · " + asOf.updated : "");
-    $("#sessionLbl2").textContent = asOf.close;
-    $("#stStocks").textContent = d.rows.length;
-    $("#stBo").textContent = d.rows.filter((r) => r.bo).length;
-    const SCANS = [
-      ["bo", "Breakout stocks", "Closed above a 40-bar base in the last 20 bars", (r) => !!r.bo],
-      ["flag", "Breakout Hold", "Big-volume breakout candle, then a tight hold", (r) => !!r.flag],
-      ["leaders", "RS Leaders", "Relative strength rank 80+", (r) => r.rs >= 80],
-      ["stage2", "Stage 2 (6+/7)", "Scores 6 or 7 on the trend checklist", (r) => r.stage2 >= 6],
-      ["aligned", "EMAs Aligned", "Price > 10 > 20 > 50 > 200 EMA", (r) => r.aligned],
-      ["rsima", "RSI > MA", "RSI above its average and above 50", (r) => r.rsiAboveMA && r.rsi > 50],
-      ["earnwin", "Earnings winners", "+5% around the latest results", (r) => [r.e1, r.e0, r.e2].some((v) => v != null && v >= 5)],
-      ["darvas", "Darvas Box", "Broke out of a tight box near highs", (r) => r.darvas],
-    ];
-    $("#scanCounts").innerHTML = SCANS.map(([id, name, help, test]) => `<a class="lp-scan" href="screener.html?preset=${id}"><b>${d.rows.filter(test).length.toLocaleString("en-IN")}</b><span>${name}</span><small>${help}</small></a>`).join("");
-    [["m1", "e20"], ["m2", "e200"], ["m3", "rsi60"]].forEach(([id, k]) => {
-      if (!b[k]) return;
-      $("#" + id).textContent = Math.round(b[k].value) + "%";
-      requestAnimationFrame(() => setTimeout(() => { $("#" + id + "b").style.cssText = "width:" + b[k].value + "%;transition:width 1s ease"; }, 100));
-    });
-    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const sg = (n) => (n > 0 ? "+" : "") + n.toFixed(1) + "%";
-    const rk = (v) => v == null ? "" : v >= 70 ? "r-hi" : v >= 40 ? "r-mid" : "r-lo";
-    const rows = [...d.rows].sort((a, b) => b.chg - a.chg).slice(0, 6);
-    $("#movers").innerHTML = `<thead><tr class="groups"><th colspan="8">TOP GAINERS · NSE</th></tr><tr class="cols"><th class="c" style="top:28px">Cap</th><th class="l" style="top:28px">Ticker</th><th class="l" style="top:28px">Sector</th><th style="top:28px">Price (₹)</th><th style="top:28px">1D%</th><th style="top:28px">RSI</th><th class="c" style="top:28px">EMAs</th><th class="c" style="top:28px">RS rank<span class="sub">T-30 → T0</span></th></tr></thead><tbody>` +
-      rows.map((r) => `<tr><td class="c"><span class="cap ${r.cap}">${r.cap === "MI" ? "Mic" : r.cap}</span></td><td class="l"><a class="tk" href="screener.html?stock=${encodeURIComponent(r.ticker)}">${esc(r.ticker)}</a></td><td class="l"><div class="sector-cell">${esc(r.sector)}</div></td><td>${r.price.toLocaleString("en-IN")}</td><td><span class="pill ${r.chg >= 0 ? "pos" : "neg"}">${sg(r.chg)}</span></td><td>${r.rsi}<span class="dot ${r.rsiAboveMA ? "up" : "dn"}"></span></td><td class="c"><span class="emas">${[10, 20, 50, 200].map((p) => `<span class="${r.emas[p] ? "up" : "dn"}">${p}</span>`).join("")}</span></td><td class="c"><span class="rsh">${r.rsHist.map((v, i) => `${i ? "<em>→</em>" : ""}<span class="${rk(v)}">${v ?? "--"}</span>`).join("")}</span></td></tr>`).join("") + "</tbody>";
+    $("#kDate").hidden = false; $("#kDate").textContent = "Close of " + d.session.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + (d.provisional ? " · provisional" : "");
+    $("#kDate").title = asOf.close + (asOf.updated ? " · " + asOf.updated : "");
+
+    // ---- market verdict ----
+    const mood = K.mood(d.breadth), e20 = B.e20, e200 = B.e200;
+    const nifty = (d.indices || [])[0];
+    const ICON = { red: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>', yellow: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>', green: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>' };
+    const fall = e20.delta < 0 ? "falling" : "rising";
+    const TXT = {
+      red: ["Weak market: be careful", `Only ${nf(e20.value)}% of stocks are above their 20-day average and breadth is ${fall}. New swing trades are risky: trade small, or wait.`],
+      yellow: ["Mixed market: be selective", `${nf(e200.value)}% of stocks are in long-term uptrends. Trade smaller and stick to the strongest stocks in the strongest sectors.`],
+      green: ["Healthy market: good for swing trades", `${nf(e200.value)}% of stocks are in long-term uptrends and breadth is improving. Good setups can be acted on normally.`],
+    };
+    $("#verdict").className = "verdict " + mood;
+    $("#verdict").innerHTML = `<div class="vh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[mood]}</svg><h1>${TXT[mood][0]}</h1></div>
+      <p>${TXT[mood][1]}</p>
+      <div class="vstats">
+        <div><span>Above 20-day</span><b class="${e20.value >= 50 ? "pos-t" : "neg-t"}">${nf(e20.value)}%</b></div>
+        <div><span>Above 200-day</span><b class="${e200.value >= 50 ? "pos-t" : "neg-t"}">${nf(e200.value)}%</b></div>
+        ${nifty ? `<div><span>${esc(nifty.name)}</span><b class="${pc(nifty.chg)}">${sg(nifty.chg, 2)}</b></div>` : ""}
+      </div>`;
+
+    // ---- indices ----
+    const IXK = { "^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY", "^CNX100": "NIFTY100", "^NSEMDCP50": "MIDCAP50" };
+    const IXN = { "Nifty 50": "NIFTY", "Nifty Bank": "BANKNIFTY", "Nifty 100": "NIFTY100", "Nifty Midcap 50": "MIDCAP50" };
+    $("#idx").innerHTML = (d.indices || []).map((x) => { const k = IXK[x.symbol] || IXN[x.name];
+      return `<a href="screener.html${k ? "?index=" + k : ""}" title="Open the ${esc(x.name)} chart"><span>${esc(x.name)}</span><b>${nf(x.value, 0)}</b><small class="${pc(x.chg)}">${sg(x.chg, 2)}</small></a>`; }).join("");
+
+    // ---- breadth ----
+    const spark = (h, c) => { const v = h.slice(-40), lo = Math.min(...v), hi = Math.max(...v), sp = hi - lo || 1;
+      return `<svg viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${v.map((x, i) => `${(i / (v.length - 1) * 150).toFixed(1)},${(26 - (x - lo) / sp * 24).toFixed(1)}`).join(" ")}" fill="none" stroke="${c}" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`; };
+    const NAMES = { e20: "Above 20-day average", e200: "Above 200-day average", ad: "Advance / decline", hi52: "Near 52-week high" };
+    $("#breadth").innerHTML = ["e20", "e200", "ad", "hi52"].filter((k) => B[k]).map((k) => { const b = B[k], c = b.delta >= 0 ? "var(--pos)" : "var(--neg)";
+      return `<a class="bstat" href="screener.html?open=health" title="${esc(b.help || b.label)}"><span>${NAMES[k]}</span><b class="${b.delta >= 0 ? "pos-t" : "neg-t"}">${k === "ad" && b.value > 0 ? "+" : ""}${nf(b.value)}%</b><small>${b.delta >= 0 ? "+" : "−"}${nf(Math.abs(b.delta))} pts in 5 days</small>${spark(b.history, c)}</a>`; }).join("");
+
+    // ---- sectors ----
+    const secs = K.sectors(d.rows), strong = K.strongSet(secs);
+    const secLink = (name) => "screener.html#" + encodeURIComponent(JSON.stringify({ m: "IN", t: "daily", v: "stocks", c: [], s: name, p: [], f: {}, o: { key: "rs", dir: -1 } }));
+    $("#secs").innerHTML = secs.slice(0, 5).map((s) => `<a href="${secLink(s.name)}"><span class="sn">${esc(s.name)}</span><span class="bar"><i style="width:${Math.max(4, Math.min(100, s.rsAvg)).toFixed(0)}%"></i></span><span class="rs">RS ${s.rsAvg.toFixed(0)}</span></a>`).join("");
+
+    // ---- setups ----
+    const cands = {}, counts = {};
+    for (const kind of ["pull", "bo"]) {
+      cands[kind] = d.rows.filter(K.rules[kind].test).map((r) => ({ r, n: K.score(r, kind, mood, strong, d.session) })).sort((a, b) => b.n - a.n || (b.r.rs || 0) - (a.r.rs || 0));
+      counts[kind] = cands[kind].length;
+    }
+    $("#nPull").textContent = counts.pull; $("#nBo").textContent = counts.bo;
+    const CAP = { LC: "Large cap", MC: "Mid cap", SC: "Small cap", MI: "Micro cap" };
+    function why(r, kind) {
+      const ed = K.earnDays(r, d.session), bits = [];
+      if (kind === "bo" && r.bo) bits.push(`Broke out ${r.bo.ago} session${r.bo.ago === 1 ? "" : "s"} ago on ${nf(r.bo.vol)}x volume, now ${sg(r.bo.gain)} from the breakout`);
+      else bits.push(`${r.from20 >= 0 ? nf(r.from20) + "% above" : nf(-r.from20) + "% below"} its 20-day average in a Stage 2 uptrend`);
+      bits.push(r.from52 >= -0.5 ? "at its 52-week high" : `${nf(-r.from52)}% below its 52-week high`);
+      if (strong.has(r.sector)) bits.push("in one of today's strongest sectors");
+      return bits.join(", ") + "." + (ed != null && ed >= 0 && ed <= 14 ? "" : "");
+    }
+    let tab = "pull";
+    function render() {
+      $$("[data-tab]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
+      $("#allLink").href = "screener.html?preset=" + (tab === "pull" ? "pull" : "bosetup");
+      $("#allLink").textContent = `See all ${counts[tab]} in the Screener`;
+      $("#setSub").textContent = (tab === "pull" ? "Strong stocks pulling back towards support." : "Stocks that just broke out of a base on big volume.") + (mood === "red" ? " Shown with a warning: the market is weak, so most setups fail more often." : mood === "yellow" ? " The market is mixed, so be choosy." : "");
+      const list = cands[tab].slice(0, 6);
+      $("#setups").innerHTML = list.length ? list.map(({ r, n }) => { const ed = K.earnDays(r, d.session);
+        return `<a class="setup" href="screener.html?stock=${encodeURIComponent(r.ticker)}">
+          <div class="r1"><div class="id"><div class="tk">${esc(r.ticker)}</div><div class="nm">${esc(r.name)} · ${esc(r.sector)}</div></div>
+          <div class="px">₹${nf(r.price, 1)}<small class="${pc(r.chg)}">${sg(r.chg)}</small></div></div>
+          <div class="tags"><span class="ktag k">${tab === "pull" ? "Pullback" : "Breakout"}</span><span class="ktag">Passes ${n} of 9</span><span class="ktag">RS ${r.rs ?? "--"}</span><span class="ktag">${CAP[r.cap] || ""}</span>${ed != null && ed >= 0 && ed <= 14 ? `<span class="ktag w">Results in ${ed} day${ed === 1 ? "" : "s"}</span>` : ""}</div>
+          <div class="why">${esc(why(r, tab))}</div></a>`; }).join("")
+        : `<div class="t-empty">No stock passes the ${tab === "pull" ? "pullback" : "breakout"} rules today. That's useful too: waiting is a position.</div>`;
+    }
+    document.addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; render(); } });
+    render();
+
+    // The private laptop copy (pipeline/private_live.py) keeps the old Cheat Filter with levels.
+    fetch("data/private.json", { cache: "no-store" }).then((r) => { if (r.ok) $("#setSub").insertAdjacentHTML("afterend", '<a class="kchip" href="cheat.html" style="justify-self:start">Private copy: open levels and intraday checks</a>'); }).catch(() => {});
+
+    // ---- scan tiles ----
+    $("#scans").innerHTML = K.scans.map((s) => `<a href="screener.html?preset=${s.id}"><b>${d.rows.filter(s.test).length.toLocaleString("en-IN")}</b><span>${esc(s.label)}</span><small>${esc(s.short)}</small></a>`).join("");
   })();
   </script>
   <script src="assets/theme.js"></script>

@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / ".live"
 DEFAULT_SITE = "https://kr15lalit.github.io/Github"
 IST = "Asia/Kolkata"
-PAGES = ["index.html", "screener.html", "cheat.html", "playbook.html", "guide.html", "privacy.html", "terms.html"]
+PAGES = ["index.html", "screener.html", "cheat.html", "learn.html", "playbook.html", "guide.html", "privacy.html", "terms.html"]
 
 
 def fetch(url: str, dest: Path):
