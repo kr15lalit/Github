@@ -1123,3 +1123,4 @@ body.scr .wrap { max-width: 1360px; }
 .s-plain.ok .a { color: var(--pos); } .s-plain.mid .a { color: var(--amber); } .s-plain.no .a { color: var(--neg); }
 .s-plain p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--text); }
 .s-plain .todo a { font-weight: 600; white-space: nowrap; }
+.k-foot > span { max-width: 820px; line-height: 1.5; }
