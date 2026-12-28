@@ -53,6 +53,14 @@ AMCS = {
                     "skip": r"fortnight|half", "multi": True, "pages": 14, "next": "li.page-item.next a", "guess_prev": True},
     "WhiteOak Capital": {"url": "https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios", "pick": r"content\.whiteoakamc\.com/WOC_",
                          "skip": r"fortnight|liquid|overnight|duration|money|gilt|bond", "multi": True, "custom": "whiteoak"},
+    "Franklin Templeton": {"api": "franklin", "pick": r"monthly-portfolio-dsclr/.*Monthly-Portfolio-ISIN", "skip": r"fortnight|half", "any_ext": True},
+    "Groww": {"api": "groww", "pick": r"/Portfolio/.*Monthly ?Portfolio", "skip": r"fortnight|half"},
+    "PGIM India": {"api": "pgim", "pick": r"PGIM", "skip": r"liquid|overnight|money|gilt|bond|duration|debt|arbitrage|fund of fund|fof|global|emerging markets|income|banking and psu|credit", "multi": True},
+    "Quantum": {"url": "https://www.quantumamc.com/portfolio/combined/-1/1/0/0", "pick": r"All Funds", "skip": r"fortnight",
+                "form": [{"sel": "#ddlProductScheme", "label": "All Funds"}, {"sel": "#ddlYear", "label": "{YEAR}"}, {"sel": "#ddlMonth", "label": "{MONTH}"}],
+                "submit": "Submit", "formOnce": True},
+    "JM Financial": {"url": "https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure", "pick": r"Monthly Portfolio of Schemes/", "skip": r"fortnight|liquid|overnight|money|duration|bond|credit|gilt|arbitrage",
+                     "form": [{"sel": "#subcategory-select", "label": "Monthly Portfolio of Schemes", "wait": 5000}], "formOnce": True, "multi": True},
     "quant": {"api": "quant", "pick": r"monthly.?portfolio|portfolio.?monthly", "skip": r"fortnight|half"},
     "NJ": {"url": "https://downloads.njmutualfund.com/njmf_download.php?nme=127", "pick": r"NJ-MF-Monthly-Portfolio", "skip": r"OVERFD|fortnight", "multi": True},
     "Unifi": {"url": "https://unifimf.com/statutorydocuments/#monthly-portfolio-disclosure", "pick": r"/MP-Unifi-", "skip": r"liquid|overnight", "multi": True},
@@ -138,6 +146,31 @@ def api_links(kind: str) -> list:
                 continue
             for h, t in re.findall(r"href='([^']+)'[^>]*>([^<]+)<", html):
                 out.append({"text": t, "href": urllib.parse.urljoin("https://quantmutual.com/", h), "context": t})
+    elif kind == "franklin":
+        try:
+            t = urllib.request.urlopen(urllib.request.Request(
+                "https://www.franklintempletonindia.com/api/literature/v1/responseLitJson?type=report", headers={"User-Agent": UA}), timeout=90).read().decode()
+            for h, d in re.findall(r'"literatureHref":"(/en-in/monthly-portfolio-dsclr/[^"]+)".{0,200}?"description":"([^"]*)"', t):
+                out.append({"text": d, "href": "https://www.franklintempletonindia.com/download" + h, "context": d})
+        except Exception as e:
+            print(f"! franklin list: {e}", file=sys.stderr)
+    elif kind == "groww":
+        try:
+            t = urllib.request.urlopen(urllib.request.Request("https://mapi.growwmf.in/v1/api/mf-data/v2/files", headers={"User-Agent": UA}), timeout=90).read().decode()
+            for h in set(re.findall(r'https://[^"]+?\.xlsx?', t)):
+                out.append({"text": "", "href": h, "context": ""})
+        except Exception as e:
+            print(f"! groww list: {e}", file=sys.stderr)
+    elif kind == "pgim":
+        try:
+            req = urllib.request.Request("https://www.pgimindia.com/api/v1/brochure/published/disclosure",
+                                         data=json.dumps({"headerId": 2, "sectionId": "SECTION_747960037", "source": "W", "branchCode": None}).encode(),
+                                         headers={"Content-Type": "application/json", "User-Agent": UA})
+            t = urllib.request.urlopen(req, timeout=120).read().decode()
+            for h, d in re.findall(r'"pdfPath":"([^"]+)","dateMonthYear":"([^"]+)"', t):
+                out.append({"text": d, "href": urllib.parse.quote(h, safe=":/"), "context": d})
+        except Exception as e:
+            print(f"! pgim list: {e}", file=sys.stderr)
     return out
 
 
@@ -332,7 +365,7 @@ def main():
     else:
         cfg = STATE / "_links_cfg.json"
         STATE.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(json.dumps({k: {**{x: v[x] for x in ("url", "clicks", "pages", "next", "custom") if x in v}, "expect": v["pick"]} for k, v in amcs.items() if "url" in v}))
+        cfg.write_text(json.dumps({k: {**{x: v[x] for x in ("url", "clicks", "pages", "next", "custom", "form", "submit", "formOnce") if x in v}, "expect": v["pick"]} for k, v in amcs.items() if "url" in v}))
         lp = STATE / "_links.json"
         subprocess.run(["node", str(ROOT / "pipeline" / "mf_links.js"), str(cfg), str(lp)], check=True)
         links = json.loads(lp.read_text())

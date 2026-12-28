@@ -16,7 +16,7 @@ import pandas as pd
 EQ_ISIN = re.compile(r"^INE[0-9A-Z]{4}01[0-9A-Z]{3}$")  # INE + issuer(4) + 01 (equity shares) + serial(2) + check digit
 PASSIVE = re.compile(r"(?:etf|bees)\b|\b(index|nifty|sensex|bse ?\d|fund of funds?|fof|arbitrage|exchange traded|nasdaq|s&p|"
                      r"gold|silver|overnight|liquid|gilt|money market|debt|bond|income|credit|duration|treasury|"
-                     r"psu bond|banking (?:&|and) psu|floater|fixed maturity|fmp|interval|capital protection)\b", re.I)
+                     r"psu bond|banking (?:&|and) psu|floater|fixed maturity|fmp|interval|capital protection|sif)\b", re.I)
 
 
 def _clean(x) -> str:
@@ -128,6 +128,7 @@ def _is_xlsx(content: bytes) -> bool:
 def clean_scheme(name: str) -> str:
     """Drop bracketed descriptions ('(An open ended equity scheme ...)', '(Erstwhile known as ...)')."""
     n = re.sub(r"\s+", " ", name or "").strip()
+    n = re.sub(r"^[A-Z]{1,4}\d{1,3}\s*[-:]\s*", "", n)  # 'IB01-Groww Large Cap Fund'
     m = re.search(r"\s*\((?=\s*(an?\s|open|erstwhile|formerly|earlier|ex[:\s.]|investing|replicating|the\s))", n, re.I)
     if m:
         n = n[:m.start()]
