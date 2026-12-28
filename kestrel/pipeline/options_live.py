@@ -52,6 +52,9 @@ LATE_BUY = dtime(12, 30)
 ADJ_KINDS = {"ic"}          # neutral strategies also recorded with mechanical adjustments (mode "opta")
 ADJ_DELTA = 0.35            # a short leg past this delta is "tested"
 ADJ_TARGET_DELTA = 0.25     # the safe side is rolled in to about this delta
+TRAIL_KINDS = {"bcs", "bput", "buyce", "buype"}   # debit spreads and option buys also get a trailed copy (mode "optt")
+TRAIL_ARM = 0.30            # trailing starts once P&L reaches 30% of the max profit
+TRAIL_KEEP = 0.50           # then exit if P&L falls to half of its best
 ADJ_MIN_DTE = 2.5           # with fewer days left, exit instead of adjusting    # no new intraday option buys after this
 MAX_STOCKS = 18
 STRAT_NAME = {"ic": "Iron condor", "fly": "Long call butterfly", "bps": "Bull put spread", "bcs": "Bull call spread",
@@ -489,10 +492,19 @@ def manage_option_trade(p, chains, now, lots_map):
             alerts.append("Exit: the loss has reached 1.5× the credit"); state = "stop"
         elif not credit and pnl <= 0.5 * opened:
             alerts.append("Exit: the debit has halved"); state = "stop"
+    peak = None
+    if not credit and pnl is not None and state == "open":
+        peak = max(float(p.get("_peak") or 0), pnl)
+        if mp > 0 and peak >= TRAIL_ARM * mp:
+            floor = TRAIL_KEEP * peak
+            if pnl <= floor:
+                alerts.append(f"Trailing stop hit: P&L has fallen to half of its best (best ₹{peak * lot:,.0f}). Lock in what is left: exit."); state = "exit"
+            else:
+                alerts.append(f"Trailing stop: exit if P&L falls below ₹{floor * lot:,.0f} (half of the best so far, ₹{peak * lot:,.0f})")
     if dte <= 1.2 and state == "open":
         alerts.append("Close before expiry: less than a day left"); state = "exit"
     tested = [(l, d) for l, d in zip(legs, greeks) if l["side"] == "sell" and abs(d) >= 0.35]
-    if tested and state == "open":
+    if tested and state == "open" and credit:              # a debit spread's short leg in the money is good news
         for l, d in tested:
             alerts.append(f"{l['type']} {l['strike']:g} short is being tested (delta {abs(d):.2f}).")
         untested = [l for l in legs if l["side"] == "sell" and l["type"] not in {x[0]['type'] for x in tested}]
@@ -508,6 +520,7 @@ def manage_option_trade(p, chains, now, lots_map):
             "pnl": round(pnl * lot, 0) if pnl is not None and lot else None, "pnlShare": round(pnl, 2) if pnl is not None else None,
             "maxProfit": round(mp * lot, 0) if lot else None, "maxLoss": round(ml * lot, 0) if lot else None,
             "breakevens": st["breakevens"], "delta": round(net_delta, 2), "state": state,
+            **({"peak": round(peak, 2)} if peak is not None else {}),
             "alerts": alerts or ["Hold: inside the plan"],
             "legsNow": [{"type": l["type"], "strike": l["strike"], "side": l["side"],
                          "now": (quote(ch, l["strike"], l["type"]) or {}).get("mid")} for l in legs]}
@@ -652,6 +665,9 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
                 aid = rid.replace("_opt_", "_opta_", 1)
                 new[aid] = {**base, "id": aid, "mode": "opta", "credit0": credit0, "credit": credit0, "realized": 0.0, "adjN": 0, "adj": [],
                             "legsAt": base["at"], "legsSpot": base["spot"], "legsAll": [dict(l) for l in base["legs"]]}
+            if s["kind"] in TRAIL_KINDS:
+                tid = rid.replace("_opt_", "_optt_", 1)
+                new[tid] = {**new[rid], "id": tid, "mode": "optt", "base": "opt", "peak": 0.0}
     for lst, label in ((ideas.get("buy") or [], "buy"), (ideas.get("sell") or [], "sell")):
         for idea in lst:
             rid = f"{now:%Y-%m-%d}_optx_{idea['u']}_{idea['kind']}"
@@ -660,15 +676,18 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
                         "expiry": idea["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in idea["legs"]],
                         "spot": idea["spot"], "uStop": idea.get("uStop"), "maxLoss": idea["risk"], "maxProfit": idea.get("reward"),
                         "lot": idea.get("lot"), "score": 0, "of": 0, "checks": [], "failed": [], "learning": True, "rules": 2}
-    live_keys = {(r.get("mode"), r.get("t"), r.get("expiry"), r.get("kind")) for r in open_recs.values() if r.get("mode") in ("opt", "optx", "opta")}
+            if idea["kind"] in TRAIL_KINDS:
+                tid = rid.replace("_optx_", "_optxt_", 1)
+                new[tid] = {**new[rid], "id": tid, "mode": "optt", "base": "optx", "peak": 0.0}
+    live_keys = {(r.get("mode"), r.get("t"), r.get("expiry"), r.get("kind")) for r in open_recs.values() if r.get("mode") in ("opt", "optx", "opta", "optt")}
     new = {k: v for k, v in new.items() if k not in open_recs and (v["mode"], v["t"], v["expiry"], v["kind"]) not in live_keys}
 
     closed, progress = {}, {}
     for rid, rec in open_recs.items():
-        if rec.get("mode") not in ("opt", "optx", "opta"):
+        if rec.get("mode") not in ("opt", "optx", "opta", "optt"):
             continue
         ch = get_chain(rec["t"], rec["expiry"], rec["t"] in INDICES)
-        out = score_adjusted_rec(rec, ch, data15, now) if rec["mode"] == "opta" else score_option_rec(rec, ch, data15, now)
+        out = (score_adjusted_rec if rec["mode"] == "opta" else score_trailed_rec if rec["mode"] == "optt" else score_option_rec)(rec, ch, data15, now)
         if out is None:
             continue
         if out.get("closed"):
@@ -766,6 +785,43 @@ def option_buy(ch, ov, now, typ, u_stop, name, sym, lot, why):
 
 def _ysym(u):
     return INDICES[u][1] if u in INDICES else u + ".NS"
+
+
+def path_marks(rec, data15, now):
+    """Completed 15-minute candles of the underlying since the signal, each as (end, high, low, [P&L per share at the
+    candle's high, low, close and any short strike inside it]). None when there is no price data."""
+    df = data15.get(_ysym(rec["t"]))
+    if df is None or not len(df):
+        return None
+    try:
+        at = pd.Timestamp(rec["at"])
+        at = at.tz_convert(IST) if at.tzinfo else at.tz_localize(IST)
+        spot0 = float(rec["spot"])
+    except Exception:
+        return None
+    legs = rec["legs"]
+    t0 = years_to(rec["expiry"], at.to_pydatetime())
+    ivs = []
+    for l in legs:
+        iv = implied_vol(float(l["price"]), spot0, float(l["strike"]), t0, l["type"])
+        ivs.append(iv if iv else (rec.get("atmIV") or 15) / 100)
+    opened = _signed_open(legs)
+    exp_at = exp_dt(rec["expiry"])
+    shorts = [float(l["strike"]) for l in legs if l["side"] == "sell"]
+    out = []
+    for ts, row in df.iterrows():
+        end = ts + pd.Timedelta(minutes=15)
+        if end <= at or end > now:
+            continue
+        if end > exp_at:
+            break
+        h, lo_, c = float(row["High"]), float(row["Low"]), float(row["Close"])
+        t = years_to(rec["expiry"], end.to_pydatetime())
+        pts = [h, lo_, c] + [k for k in shorts if lo_ <= k <= h]
+        pnls = [opened + sum(bs_price(x, float(l["strike"]), t, iv, l["type"]) * l.get("n", 1) * (1 if l["side"] == "buy" else -1)
+                             for l, iv in zip(legs, ivs)) for x in pts]
+        out.append((end, h, lo_, pnls))
+    return out
 
 
 def path_exit(rec, data15, now, target_pnl, stop_pnl, u_stop=None):
@@ -990,3 +1046,69 @@ def score_adjusted_rec(rec, ch, data15, now):
 
 def inr_plain(v):
     return f"₹{v:,.2f}"
+
+
+# ------------------------------------------------------------------- trailed debit spreads and option buys (mode "optt")
+def score_trailed_rec(rec, ch, data15, now):
+    """The same trade as its plain twin, with no fixed target: once P&L reaches 30% of the max profit, exit if it falls
+    back to half of its best. The loss exit is the plain one (debit halved; for intraday buys the underlying's stop),
+    and so is the time exit (day before expiry; 3:10 PM for intraday buys). Checked on every 15-minute candle (stop
+    first, the worse case), and hourly on real option prices; the best P&L is saved on the record between runs."""
+    if ch is None:
+        if exp_dt(rec["expiry"]) < now:
+            return {"closed": True, "result": "nodata", "R": 0, "closedOn": str(now.date())}
+        return None
+    legs = rec["legs"]
+    cv = legs_value(ch, legs)
+    if cv is None:
+        return None
+    pnl = pnl_per_share(legs, cv)
+    risk = float(rec.get("maxLoss") or 0)
+    debit = abs(_signed_open(legs))
+    intraday = rec.get("base") == "optx"
+    mp = float(rec.get("maxProfit") or 0) or debit
+    arm = TRAIL_ARM * mp
+    stop_pnl = None if intraday else -0.5 * debit
+    u_stop = rec.get("uStop") if intraday else None
+    at_day = str(pd.Timestamp(rec["at"]).date())
+    peak0 = float(rec.get("peak") or 0)
+    res, peak = None, 0.0
+    marks = path_marks(rec, data15, now)
+    if marks is None:
+        peak = peak0
+    else:
+        for end, h, lo_, pnls in marks:
+            if u_stop is not None and ((rec["kind"] == "buyce" and lo_ <= u_stop) or (rec["kind"] == "buype" and h >= u_stop)):
+                res = ("stop", -risk, end, True); break
+            if stop_pnl is not None and min(pnls) <= stop_pnl:
+                res = ("stop", stop_pnl, end, True); break
+            if peak >= arm and peak > 0 and min(pnls) <= TRAIL_KEEP * peak:
+                res = ("trail", TRAIL_KEEP * peak, end, True); break
+            peak = max(peak, max(pnls))
+            if intraday and end.time() >= dtime(15, 10):
+                res = ("time", pnls[2], end, True); break
+        peak = max(peak, peak0) if res is None else peak
+    if res is None:
+        peak = max(peak, pnl)
+        if peak >= arm and peak > 0 and pnl <= TRAIL_KEEP * peak:
+            res = ("trail", pnl, now, False)
+        elif stop_pnl is not None and pnl <= stop_pnl:
+            res = ("stop", pnl, now, False)
+        elif intraday and (str(now.date()) > at_day or now.time() >= dtime(15, 10)):
+            res = ("time", pnl, now, False)
+        elif not intraday and (exp_dt(rec["expiry"]) - now).total_seconds() / 86400 <= 1.2:
+            res = ("time", pnl, now, False)
+    if res and not intraday and str(now.date()) == at_day and now.time() < dtime(15, 0):
+        res = None                                      # never close on the day it was logged (avoids re-logging)
+    if res:
+        kind, v, when, est = res
+        R = round(v / risk, 2) if risk else 0
+        return {"closed": True, "result": kind, "R": R, "trailR": R, "exit": None if est else round(cv, 2),
+                "exitAt": when.strftime("%Y-%m-%d %H:%M"), "est": bool(est), "pnlShare": round(v, 2),
+                "pnlLot": round(v * (rec.get("lot") or 0)), "spotExit": round(ch["spot"], 2), "hitT1": peak >= arm,
+                "peak": round(peak, 2), "closedOn": str(now.date())}
+    out = {"nowR": round(pnl / risk, 2) if risk else 0, "pnlShare": round(pnl, 2), "spotNow": round(ch["spot"], 2),
+           "peak": round(peak, 2), "armed": peak >= arm, "floor": round(TRAIL_KEEP * peak, 2) if peak >= arm else None}
+    if peak > peak0 + 0.01:
+        out["update"] = {**rec, "peak": round(peak, 2)}
+    return out

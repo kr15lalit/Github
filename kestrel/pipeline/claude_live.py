@@ -724,13 +724,17 @@ def main():
     last_snap = snaps_prev[max(snaps_prev)] if snaps_prev else {}
     today = str(now.date())
     # one positional option idea per underlying and expiry: keys already used, carried from snapshot to snapshot
+    prev_peaks = {k: v.get("peak") for k, v in ((last_snap.get("options") or {}).get("trades") or {}).items() if isinstance(v, dict) and v.get("peak") is not None}
+    for t_ in opt_trades:
+        if t_["id"] in prev_peaks:
+            t_["_peak"] = prev_peaks[t_["id"]]
     opt_seen = {k for k in (last_snap.get("optSeen") or []) if isinstance(k, str) and opt_expiry_ok(k.split("|")[-1], now)}
     opt_seen |= {f"{r.get('t')}|{r.get('expiry')}" for r in open_recs.values() if r.get("mode") == "opt"}
 
     swing_t = sorted({r["ticker"] for k in cands for r in cands[k]})
     pos_t = sorted({str(p["t"]).upper().strip() for p in positions})
-    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t") and r.get("mode") not in ("opt", "optx", "opta")})
-    rec_t += sorted({r["t"] for r in open_recs.values() if r.get("mode") == "optx" and r.get("t") not in options_live.INDICES})
+    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t") and r.get("mode") not in ("opt", "optx", "opta", "optt")})
+    rec_t += sorted({r["t"] for r in open_recs.values() if r.get("mode") in ("optx", "optt") and r.get("t") not in options_live.INDICES})
     need_bars = sorted(set(swing_t) | set(rec_t) | {str(p["t"]).upper().strip() for p in positions if p.get("mode") == "positional"})
 
     def get_bars(t):
@@ -777,7 +781,7 @@ def main():
     fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs)) if live else {}
     writes, journal, closed = [], [], []
     for rid, rec in sorted(open_recs.items()):
-        if rec.get("mode") in ("opt", "optx", "opta"):
+        if rec.get("mode") in ("opt", "optx", "opta", "optt"):
             continue                                           # scored by the options section below
         if not data:
             journal.append({**rec, "id": rid})
@@ -798,7 +802,7 @@ def main():
     # options: strategies, intraday learning ideas, saved option trades, option journal
     opt_section = None
     if not a.no_options and (live or a.force) and not a.now:
-        opt_open = {k: v for k, v in open_recs.items() if v.get("mode") in ("opt", "optx", "opta")}
+        opt_open = {k: v for k, v in open_recs.items() if v.get("mode") in ("opt", "optx", "opta", "optt")}
         try:
             opt_section, onew, oclosed, oprog = options_live.build_options(
                 rows, lambda t: bars.get(t) or get_bars(t)[1], data, now, intra, opt_trades, opt_open, live, iv_hist)
@@ -823,7 +827,8 @@ def main():
                 key = f"{onew[rid]['t']}|{onew[rid]['expiry']}"
                 if key in opt_seen:
                     del onew[rid]                              # already had an idea for this underlying and expiry
-                    onew.pop(rid.replace("_opt_", "_opta_", 1), None)   # and its adjusted twin
+                    onew.pop(rid.replace("_opt_", "_opta_", 1), None)   # and its adjusted and trailed twins
+                    onew.pop(rid.replace("_opt_", "_optt_", 1), None)
                 else:
                     opt_seen.add(key)
             for rid, rec in onew.items():
