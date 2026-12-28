@@ -61,6 +61,7 @@ AMCS = {
                 "submit": "Submit", "formOnce": True},
     "JM Financial": {"url": "https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure", "pick": r"Monthly Portfolio of Schemes/", "skip": r"fortnight|liquid|overnight|money|duration|bond|credit|gilt|arbitrage",
                      "form": [{"sel": "#subcategory-select", "label": "Monthly Portfolio of Schemes", "wait": 5000}], "formOnce": True, "multi": True},
+    "Samco": {"url": "https://www.samcomf.com/StatutoryDisclosure", "pick": r"media\.samcomf\.com/.*IN_MF_MONTHLY_PORTFOLIO_", "skip": r"overnight|liquid|arbitrage|fortnight", "multi": True},
     "quant": {"api": "quant", "pick": r"monthly.?portfolio|portfolio.?monthly", "skip": r"fortnight|half"},
     "NJ": {"url": "https://downloads.njmutualfund.com/njmf_download.php?nme=127", "pick": r"NJ-MF-Monthly-Portfolio", "skip": r"OVERFD|fortnight", "multi": True},
     "Unifi": {"url": "https://unifimf.com/statutorydocuments/#monthly-portfolio-disclosure", "pick": r"/MP-Unifi-", "skip": r"liquid|overnight", "multi": True},
@@ -222,7 +223,15 @@ def parse_files(urls: list, tolerant: bool = False) -> dict:
                 raise
             print(f"   skip {u.rsplit('/', 1)[-1][:60]}: {str(e)[:60]}", file=sys.stderr)
             continue
-        for name, rows in mf_parse.parse_workbook(content, u.split("?")[0]):
+        found = list(mf_parse.parse_workbook(content, u.split("?")[0]))
+        for name, rows in found:
+            if len(found) == 1 and " " not in name.strip():  # a sheet code like 'Samflex': name it from the file
+                stem = re.sub(r"\.(xlsx?|xlsm)$", "", urllib.parse.unquote(u.split("?")[0].rsplit("/", 1)[-1]), flags=re.I)
+                stem = re.sub(r"^.*?20\d\d[_\- ]+", "", stem)          # drop '..._November_2026_'
+                stem = re.sub(r"[_\- ]+\d{6,}$", "", stem)             # drop '_1796878962'
+                stem = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", stem.replace("_", " "))
+                if re.search(r"\bfund\b", stem, re.I):
+                    name = re.sub(r"\s+", " ", stem).strip()
             if not mf_parse.is_active_equity(name):
                 continue
             agg = {}

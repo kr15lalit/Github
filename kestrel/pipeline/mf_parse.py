@@ -133,9 +133,10 @@ def clean_scheme(name: str) -> str:
     if m:
         n = n[:m.start()]
     n = n.strip(" -:)")
+    n = re.sub(r"\bPgim\b", "PGIM", n)
     if n.isupper():
         n = n.title()
-        for w in ("ELSS", "ETF", "MNC", "PSU", "IT", "ESG", "FOF", "BSE", "TIGER"):
+        for w in ("ELSS", "ETF", "MNC", "PSU", "IT", "ESG", "FOF", "BSE", "TIGER", "PGIM", "JM", "SBI", "DSP", "HDFC", "ICICI", "UTI", "LIC", "NJ", "HSBC", "BOI", "BFSI"):
             n = re.sub(rf"\b{w.title()}\b", w, n)
     return n or (name or "").strip()
 
