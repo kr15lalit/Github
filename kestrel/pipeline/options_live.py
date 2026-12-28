@@ -44,6 +44,11 @@ INDICES = {   # symbol: (display name, Yahoo symbol for daily history, weekly ex
     "MIDCPNIFTY": ("Midcap Nifty", "NIFTY_MID_SELECT.NS", False),
 }
 RATE = 0.065
+TICK = 0.05                 # NSE option price step
+MIN_PREMIUM = 2.0           # ₹ per share: skip strategies whose net credit or debit is smaller
+MAX_SLIP_SHARE = 0.20       # skip when one tick per leg, in and out, costs more than this share of the max profit
+IV_MIN_DAYS = 60            # days of saved IV before a stock's own IV percentile replaces the IV/HV ratio
+LATE_BUY = dtime(12, 30)    # no new intraday option buys after this
 MAX_STOCKS = 18
 STRAT_NAME = {"ic": "Iron condor", "fly": "Long call butterfly", "bps": "Bull put spread", "bcs": "Bull call spread",
               "bcall": "Bear call spread", "bput": "Bear put spread", "buyce": "Buy call", "buype": "Buy put", "icx": "Intraday iron condor"}
@@ -286,11 +291,15 @@ def trend_view(closes):
     return "neutral", "No clear trend: price is mixed around its 20 and 50-day averages"
 
 
-def iv_level(ivv, hv, vix_pct=None):
-    """'rich' | 'normal' | 'cheap' plus a plain reason."""
+def iv_level(ivv, hv, vix_pct=None, iv_hist=None):
+    """'rich' | 'normal' | 'cheap' plus a plain reason. iv_hist: this underlying's saved daily ATM IVs (%)."""
     if vix_pct is not None:
         lvl = "rich" if vix_pct >= 60 else "cheap" if vix_pct <= 30 else "normal"
         return lvl, f"India VIX is higher than {vix_pct:.0f}% of the past year"
+    if iv_hist and len(iv_hist) >= IV_MIN_DAYS:
+        pct = round(sum(1 for x in iv_hist if x <= ivv * 100) / len(iv_hist) * 100)
+        lvl = "rich" if pct >= 60 else "cheap" if pct <= 30 else "normal"
+        return lvl, f"Option IV {ivv * 100:.0f}% is higher than {pct}% of its last {len(iv_hist)} saved days"
     if hv:
         ratio = ivv / hv
         lvl = "rich" if ratio >= 1.15 else "cheap" if ratio <= 0.9 else "normal"
@@ -368,6 +377,10 @@ def finish_strategy(kind, legs, ch, ov, now, lot=None):
     if st["maxLoss"] <= 0 or st["maxProfit"] <= 0:
         return None
     credit = kind in CREDIT
+    if abs(net) < MIN_PREMIUM:
+        return None                                   # premium too small to trade: a tick or two is the whole edge
+    if TICK * 2 * sum(l.get("n", 1) for l in legs) > MAX_SLIP_SHARE * st["maxProfit"]:
+        return None                                   # a tick of slippage per leg, in and out, would eat 20%+ of the profit
     if credit and net < 0.15 * st["maxLoss"]:
         return None                                   # too little premium for the risk
     if not credit and -net > 0.65 * (st["maxProfit"] - net) and kind != "fly":
@@ -537,8 +550,10 @@ def daily_closes(yahoo_syms):
     return out
 
 
-def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_recs, intraday_rules):
-    """Returns (section for the snapshot, new journal recs, closed recs with outcome, progress for open recs)."""
+def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_recs, intraday_rules, iv_hist=None):
+    """Returns (section for the snapshot, new journal recs, closed recs with outcome, progress for open recs).
+    iv_hist: {underlying: [daily ATM IV %, ...]} saved by earlier runs."""
+    iv_hist = iv_hist or {}
     nse = NSEClient()
     if not nse.ok:
         return {"error": "NSE option data could not be reached this hour."}, {}, {}, {}
@@ -573,7 +588,7 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
         closes = hist.get(ysym) or []
         view, why = trend_view(closes) if closes else ("neutral", "No price history")
         hv = hv20(closes)
-        ivl, ivwhy = iv_level(ov["atmIV"] / 100, hv, vix_pct if sym == "NIFTY" else None)
+        ivl, ivwhy = iv_level(ov["atmIV"] / 100, hv, vix_pct if sym == "NIFTY" else None, iv_hist.get(sym))
         lot = lots.get(sym)
         item = {"u": sym, "name": name, "weekly": weekly, "lot": lot, "view": view, "viewWhy": why, "iv": ivl, "ivWhy": ivwhy,
                 "overview": ov, "strategies": strategies_for(ch, ov, view, ivl, now, lot or 0), "expiries": exps[:4]}
@@ -596,7 +611,7 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
         ov = overview(ch, now)
         b = bars(t) if callable(bars) else bars.get(t)
         hv = hv20(b["c"]) if b else None
-        ivl, ivwhy = iv_level(ov["atmIV"] / 100, hv)
+        ivl, ivwhy = iv_level(ov["atmIV"] / 100, hv, None, iv_hist.get(t))
         lot = lots.get(t)
         strats = strategies_for(ch, ov, view, ivl, now, lot or 0)
         if strats:
@@ -626,7 +641,7 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
                         "expiry": s["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in s["legs"]],
                         "spot": it["overview"]["spot"], "view": it["view"], "ivl": it["iv"], "atmIV": it["overview"]["atmIV"],
                         "maxProfit": s["maxProfit"], "maxLoss": s["maxLoss"], "pop": s["pop"], "lot": it.get("lot"),
-                        "score": s["pop"] or 0, "of": 100, "checks": [], "failed": []}
+                        "score": s["pop"] or 0, "of": 100, "checks": [], "failed": [], "rules": 2}
     for lst, label in ((ideas.get("buy") or [], "buy"), (ideas.get("sell") or [], "sell")):
         for idea in lst:
             rid = f"{now:%Y-%m-%d}_optx_{idea['u']}_{idea['kind']}"
@@ -634,7 +649,7 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
                         "mode": "optx", "kind": idea["kind"], "t": idea["u"], "name": idea.get("name", idea["u"]), "strategy": idea["name"],
                         "expiry": idea["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in idea["legs"]],
                         "spot": idea["spot"], "uStop": idea.get("uStop"), "maxLoss": idea["risk"], "maxProfit": idea.get("reward"),
-                        "lot": idea.get("lot"), "score": 0, "of": 0, "checks": [], "failed": [], "learning": True}
+                        "lot": idea.get("lot"), "score": 0, "of": 0, "checks": [], "failed": [], "learning": True, "rules": 2}
     live_keys = {(r.get("t"), r.get("expiry"), r.get("kind")) for r in open_recs.values() if r.get("mode") in ("opt", "optx")}
     new = {k: v for k, v in new.items() if k not in open_recs and (v["t"], v["expiry"], v["kind"]) not in live_keys}
 
@@ -661,9 +676,12 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
 def intraday_ideas(index_out, stock_picks, data15, now, get_chain, expiries, lots):
     from intraday import completed_15m
     ideas = {"buy": [], "sell": [], "note": ""}
+    if now.time() >= LATE_BUY:
+        ideas["note"] = "No new intraday option buys after 12:30 PM. Earlier ideas are scored at the 3:20 PM update."
     if now.time() >= dtime(13, 30):
         ideas["note"] = "No new intraday option ideas after 1:30 PM. Earlier ideas are scored at the 3:20 PM update."
         return ideas
+    nifty_ok = False                                    # stock call buys need the Nifty breaking out with them
     for sym, ysym in (("NIFTY", "^NSEI"), ("BANKNIFTY", "^NSEBANK")):
         df = data15.get(ysym)
         if df is None:
@@ -681,9 +699,12 @@ def intraday_ideas(index_out, stock_picks, data15, now, get_chain, expiries, lot
             continue
         ov = overview(ch, now)
         name = INDICES[sym][0]
-        if last > orh and chg > 0.3:
+        if sym == "NIFTY":
+            nifty_ok = last > orh and chg >= 0.3
+        late = now.time() >= LATE_BUY
+        if last > orh and chg > 0.3 and not late:
             ideas["buy"].append(option_buy(ch, ov, now, "CE", orl, name, sym, lots.get(sym), f"{name} broke above its opening range ({orh:,.0f}), up {chg:.1f}%"))
-        elif last < orl and chg < -0.3:
+        elif last < orl and chg < -0.3 and not late:
             ideas["buy"].append(option_buy(ch, ov, now, "PE", orh, name, sym, lots.get(sym), f"{name} broke below its opening range ({orl:,.0f}), down {abs(chg):.1f}%"))
         elif sym == "NIFTY" and orl <= last <= orh and abs(chg) < 0.4:
             day_em = ch["spot"] * ov["atmIV"] / 100 * math.sqrt(1 / 365)
@@ -700,7 +721,7 @@ def intraday_ideas(index_out, stock_picks, data15, now, get_chain, expiries, lot
                                           "why": f"{name} is inside its opening range ({orl:,.0f}–{orh:,.0f}) and flat ({chg:+.1f}%)",
                                           "exit": "Exit by 3:15 PM, or when the Nifty closes a 15-minute bar outside the opening range.",
                                           "maxProfitLot": round(s["maxProfit"] * lot), "maxLossLot": round(s["maxLoss"] * lot)})
-    for c in stock_picks[:5]:
+    for c in (stock_picks[:5] if nifty_ok and now.time() < LATE_BUY else []):
         t = c["t"]
         exps = expiries(None, False)
         e = pick_expiry(exps, now, 3)
