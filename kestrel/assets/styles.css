@@ -1117,3 +1117,9 @@ body.scr .wrap { max-width: 1360px; }
 .s-check li span { flex: 1; }
 .s-check li small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 @media (max-width: 760px) { .s-check ul { columns: 1; } }
+.s-plain { border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; background: var(--surface-2); }
+.s-plain.ok { background: var(--pos-bg); } .s-plain.mid { background: var(--amber-bg); } .s-plain.no { background: var(--neg-bg); }
+.s-plain .a { font: 700 17px/1.25 var(--display); }
+.s-plain.ok .a { color: var(--pos); } .s-plain.mid .a { color: var(--amber); } .s-plain.no .a { color: var(--neg); }
+.s-plain p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+.s-plain .todo a { font-weight: 600; white-space: nowrap; }

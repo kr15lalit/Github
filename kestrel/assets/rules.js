@@ -62,6 +62,43 @@
     var kind = rules.pull.test(r) ? "pull" : rules.bo.test(r) ? "bo" : null;
     return { items: c, n: n, of: c.length, kind: kind };
   }
+  // Plain-language read for one stock: the answer, why, what would change it, and a next step.
+  // Fixed rules only; conditions to watch, never buy or sell calls.
+  function plain(r, c, m, session) {
+    var f1 = function (v) { return Math.abs(v).toFixed(1); };
+    var inr = function (v) { return "₹" + Number(v).toLocaleString("en-IN", { maximumFractionDigits: v >= 100 ? 0 : 2 }); };
+    var ema20 = r.from20 != null && r.price ? r.price / (1 + r.from20 / 100) : null;
+    var ed = earnDays(r, session), soon = ed != null && ed >= 0 && ed <= 14;
+    var answer = c.kind === "pull" ? "Fits the pullback rules today" : c.kind === "bo" ? "Fits the breakout rules today" : c.n >= 5 ? "Close, but not a setup yet" : "Not a setup right now";
+    var good = [], bad = [], watch = [];
+    if (r.stage2 >= 6) good.push("in a clean uptrend"); else bad.push(r.stage2 >= 4 ? "the trend is mixed (" + r.stage2 + " of 7 trend checks)" : "it is not in an uptrend (" + r.stage2 + " of 7 trend checks)");
+    if ((r.rs || 0) >= 80) good.push("stronger than " + r.rs + "% of stocks"); else if (r.rs != null && r.rs < 50) bad.push("it has done worse than most stocks (RS " + r.rs + ")");
+    if (r.bo && r.bo.gain < -1 && r.bo.ago <= 20) bad.push("it slipped back below its recent breakout");
+    if (r.from20 != null && r.from20 > 5) bad.push("it is stretched " + f1(r.from20) + "% above its 20-day average");
+    else if (r.from20 != null && r.from20 < -3) bad.push("it is " + f1(r.from20) + "% below its 20-day average");
+    else if (r.from20 != null) good.push("close to its 20-day average");
+    if (r.from52 != null && r.from52 < -25) bad.push("it is " + f1(r.from52) + "% below its 52-week high");
+    if (r.rsi > 75) bad.push("momentum is overheated (RSI " + r.rsi + ")");
+    if (soon) bad.push("results are due in " + ed + " day" + (ed === 1 ? "" : "s"));
+    if (m === "red") bad.push("the overall market is weak");
+    var why;
+    if (c.kind) why = "It is " + good.slice(0, 3).join(", ") + "." + (bad.length ? " But " + bad.slice(0, 2).join(" and ") + "." : "");
+    else why = (good.length ? "It is " + good.slice(0, 2).join(" and ") + ", but " : "") + (bad.length ? bad.slice(0, 2).join(" and ") : "it misses some of the checks below") + ".";
+    why = why.charAt(0).toUpperCase() + why.slice(1);
+    if (ema20 && r.from20 < 0) watch.push("a close back above its 20-day average (about " + inr(ema20) + ")");
+    if (ema20 && r.from20 > 5) watch.push("a calm dip back towards its 20-day average (about " + inr(ema20) + ")");
+    if (r.stage2 < 6) watch.push("the trend score reaching 6 of 7");
+    if ((r.rs || 0) < 80) watch.push("its RS rank rising to 80 or more");
+    if (soon) watch.push("the results on " + r.nextEarn.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + " passing");
+    if (m === "red") watch.push("the market banner turning amber or green");
+    var change = watch.length ? (c.kind ? "Watch for: " : "It would look better with ") + watch.slice(0, 2).join(" and ") + "." : "";
+    var todo, link = null;
+    if (c.kind && m === "green" && !soon) { todo = "The playbook's next step is planning: a stop and a position size come before any trade."; link = ["learn.html#plan", "How to plan it"]; }
+    else if (c.kind) { todo = m === "red" ? "The rules pass, but in a weak market the playbook waits or uses very small size." : soon ? "The rules pass, but the playbook avoids new trades this close to results." : "The rules pass; in a mixed market the playbook uses smaller size."; link = ["learn.html#plan", "How to plan it"]; }
+    else if (c.n >= 5) { todo = "The playbook would keep it on a watchlist and check again in a few days."; }
+    else { todo = "The playbook would pass on it for now. The Pullbacks scan lists stocks that meet more checks."; link = ["screener.html?preset=pull", "Open Pullbacks"]; }
+    return { answer: answer, tone: c.kind ? "ok" : c.n >= 5 ? "mid" : "no", why: why, change: change, todo: todo, link: link };
+  }
   // Score a candidate on the 9 checks Today uses to sort setups.
   function score(r, kind, m, strong, session) {
     var h = r.rsHist || [], ed = earnDays(r, session);
@@ -76,5 +113,5 @@
     return checks.filter(Boolean).length;
   }
   window.Kestrel = window.Kestrel || {};
-  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, mood: mood, sectors: sectors, strongSet: strongSet, checklist: checklist, score: score, earnDays: earnDays };
+  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, mood: mood, sectors: sectors, strongSet: strongSet, checklist: checklist, plain: plain, score: score, earnDays: earnDays };
 })();
