@@ -1142,3 +1142,8 @@ body.scr .wrap { max-width: 1360px; }
 .dot.up { background: var(--pos); } .dot.dn { background: var(--neg); }
 .ehist { cursor: help; white-space: nowrap; }
 @media (max-width: 760px) { .cgrid { grid-template-columns: 1fr 1fr; gap: 8px; } .cg { padding: 8px; } .cg svg { height: 72px; } .cg .h { flex-wrap: wrap; font-size: 12px; } .cg .f span:first-child { display: none; } }
+.sidx td, .sidx th { white-space: nowrap; }
+.sidx .rel { display: inline-flex; align-items: center; gap: 6px; }
+.rel-sp { width: 90px; height: 26px; }
+.pill.amber { background: var(--amber-bg); color: var(--amber); }
+.grid.sidx thead tr.cols th { top: 0; }

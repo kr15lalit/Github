@@ -54,6 +54,18 @@ MARKETS = {
 }
 MIN_BARS = {"daily": 60, "weekly": 30}
 
+# Nifty sectoral and thematic indices that Yahoo Finance serves with full daily history
+# (checked Dec 2026; others such as Media, Healthcare, Oil & Gas return only today's price).
+SECTOR_INDICES_IN = [
+    ("Nifty Bank", "^NSEBANK", "Banks"), ("Nifty PSU Bank", "^CNXPSUBANK", "Banks"),
+    ("Nifty Financial Services", "NIFTY_FIN_SERVICE.NS", "Financials"), ("Nifty IT", "^CNXIT", "IT"),
+    ("Nifty Pharma", "^CNXPHARMA", "Pharma"), ("Nifty Auto", "^CNXAUTO", "Auto"),
+    ("Nifty FMCG", "^CNXFMCG", "Consumer"), ("Nifty Consumption", "^CNXCONSUM", "Consumer"),
+    ("Nifty Metal", "^CNXMETAL", "Metals"), ("Nifty Realty", "^CNXREALTY", "Realty"),
+    ("Nifty Energy", "^CNXENERGY", "Energy"), ("Nifty Infrastructure", "^CNXINFRA", "Infra"),
+    ("Nifty PSE", "^CNXPSE", "PSU"),
+]
+
 BREADTH_LEN = 60        # bars of breadth history for drill-down charts
 
 
@@ -557,6 +569,53 @@ def write_index_charts(market, defs, data, out_dir):
         (folder / chart_file_name(s)).write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
 
 
+def sector_indices(market, bench_close, tz, close, out_dir):
+    """Sectoral indices analysed like stocks: returns, RSI, EMAs, Stage 2 and strength vs Nifty 50."""
+    if market != "IN":
+        return
+    defs = [(n, s_) for n, s_, _ in SECTOR_INDICES_IN]
+    group = {s_: g for _, s_, g in SECTOR_INDICES_IN}
+    data = download_ohlcv([s_ for _, s_ in defs], period="2y")
+    drop_unfinished_bar(data, tz, close)
+    write_index_charts(market, defs, data, out_dir)
+    rows = []
+    for name, s_ in defs:
+        df = data.get(s_)
+        if df is None or len(df) < 210:
+            continue
+        c, h, l = df["Close"], df["High"], df["Low"]
+        price = float(c.iloc[-1])
+        e10, e20, e50, e200 = ema(c, 10), ema(c, 20), ema(c, 50), ema(c, 200)
+        rsi = wilder_rsi(c)
+        rsi_ma = ema(rsi, 14)
+        hi52, lo52 = float(h.iloc[-252:].max()), float(l.iloc[-252:].min())
+        e200_prev = e200.iloc[-21]
+        stage2 = sum([price > e50.iloc[-1], price > e200.iloc[-1], e50.iloc[-1] > e200.iloc[-1],
+                      e200.iloc[-1] > e200_prev, price > lo52 * 1.3, price > hi52 * 0.75, rsi.iloc[-1] > 50])
+        ret = lambda n: rnd((price / c.iloc[-1 - n] - 1) * 100) if len(c) > n else None
+        rel = rel_hist = None
+        if bench_close is not None and len(bench_close):
+            b = bench_close.reindex(c.index, method="ffill")
+            r_ = (c / b).dropna()
+            if len(r_) > 63:
+                rel = {"20": rnd((r_.iloc[-1] / r_.iloc[-21] - 1) * 100), "63": rnd((r_.iloc[-1] / r_.iloc[-64] - 1) * 100)}
+                rel_hist = [sig4(x / r_.iloc[-60]) for x in r_.iloc[-60:].tolist()]
+        rows.append({
+            "name": name, "symbol": s_, "group": group[s_], "file": chart_file_name(s_),
+            "date": c.index[-1].strftime("%Y-%m-%d"), "price": rnd(price, 2),
+            "chg": ret(1), "chg5": ret(5), "chg22": ret(22), "chg66": ret(66), "chg250": ret(250),
+            "rsi": int(round(rsi.iloc[-1])), "rsiAboveMA": bool(rsi.iloc[-1] > rsi_ma.iloc[-1]),
+            "emas": {"10": bool(price > e10.iloc[-1]), "20": bool(price > e20.iloc[-1]),
+                     "50": bool(price > e50.iloc[-1]), "200": bool(price > e200.iloc[-1])},
+            "from20": rnd((price / e20.iloc[-1] - 1) * 100), "from52": rnd((price / hi52 - 1) * 100),
+            "stage2": int(stage2), "rel": rel, "relHist": rel_hist,
+        })
+    if rows:
+        payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "benchmark": "Nifty 50", "rows": rows}
+        (out_dir / f"{market}-sectoridx.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        print(f"[{market}] wrote {len(rows)} sectoral indices", flush=True)
+
+
 def sig4(x):
     """Round to 4 significant digits (enough for % changes, keeps the closes file small)."""
     if x is None or x != x:
@@ -677,6 +736,10 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
     write_index_charts(market, cfg["indices"], idx_data, out_dir)
     bench_df = idx_data.get(cfg["indices"][0][1])
     bench_close = bench_df["Close"] if bench_df is not None else None
+    try:
+        sector_indices(market, bench_close, cfg["tz"], cfg["close"], out_dir)
+    except Exception as e:  # never block the main build
+        print(f"  ! sectoral indices: {e}", file=sys.stderr)
     sector_of = {u["ticker"]: u["sector"] for u in universe}
     mcap_div = 1e7 if market == "IN" else 1e9   # ₹ crore / $ billion
 
