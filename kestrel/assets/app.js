@@ -19,12 +19,12 @@
   // ---------- state ----------
   const DEFAULT_FILTERS = { priceMin: "", priceMax: "", chgMin: "", chgMax: "", rsiMin: "", rsiMax: "", volMin: "", from52Min: "", from20Max: "", stageMin: "", rsMin: "", turnMin: "",
     mcapMin: "", mcapMax: "", seg: "", rsiXMax: "", rsT30: "", rsT15: "", rsT5: "", pats: "",
-    above50: false, above200: false, crossRecent: false, nearEarn: false, avoidEarn7: false, onlyNotes: false };
+    above50: false, above200: false, wAbove: false, wRsiMA: false, crossRecent: false, nearEarn: false, avoidEarn7: false, onlyNotes: false };
   const state = {
     market: "IN", tf: "daily", view: "stocks", cap: [], sector: [], q: "",
     presets: [], filters: { ...DEFAULT_FILTERS }, list: -1,
     sort: { key: "chg", dir: -1 }, limit: 100, secTab: "table", flowMode: "ad",
-    hidden: store.get("hiddenGroups", ["add"]), health: store.get("health2", false),
+    hidden: store.get("hiddenGroups", ["add"]), order: store.get("groupOrder", []), health: store.get("health2", false),
   };
   let data = null;
 
@@ -99,6 +99,9 @@
     }
   }
 
+  // Weekly values joined onto daily rows (r.w), so daily and weekly conditions can be combined
+  const wUp = (r) => !!(r.w && r.w.emas && r.w.emas[10] && r.w.emas[20] && r.w.emas[50]);
+  const wChips = (e) => e ? `<span class="emas">${[10, 20, 50, 200].map((p) => `<span class="${e[p] ? "up" : "dn"}" title="${p}-week EMA">${p}</span>`).join("")}</span>` : "--";
   // ---------- presets (recommended scans) ----------
   const FEATURED = (window.Kestrel.rules ? Kestrel.rules.scans : []).map((x) => ({ id: x.id, label: x.label, help: x.help, test: x.test, featured: true }));
   const PRESETS = [
@@ -114,6 +117,9 @@
     { id: "stage2", label: "Stage 2 (6+/7)", help: "Scores 6 or 7 on the Stage 2 checklist", test: (r) => r.stage2 >= 6 },
     { id: "leaders", label: "RS Leaders", help: "Relative strength rank 80 or above", test: (r) => r.rs >= 80 },
     { id: "flag", label: "Breakout Hold", help: "A big-volume breakout candle in the last 6 bars, followed by a tight hold above its open, while the stock stays near highs and above its EMAs and pivots", test: (r) => !!r.flag },
+    { id: "dwalign", label: "Daily + weekly trend", help: "EMAs aligned on the daily chart and price above the 10, 20 and 50 weekly EMAs, with weekly RSI above its average", test: (r) => r.aligned && wUp(r) && r.w && r.w.rsiAboveMA },
+    { id: "emaup", label: "+ve EMA slope", help: "The 100 and 200 EMAs are both rising, with the 100 above the 200: a healthy long-term uptrend", test: (r) => r.emaUp },
+    { id: "mtight", label: "Monthly tight setup", help: "A strong bullish month (8%+ gain, closing near its high) followed by 1–3 quiet months holding its upper half", test: (r) => r.mTight != null },
     { id: "earnwin", label: "Earnings winners", help: "Rose 5% or more on the day before, the day of, or the day after the latest results", test: (r) => [r.e1, r.e0, r.e2].some((v) => v != null && v >= 5) },
   ];
 
@@ -167,7 +173,7 @@
     { k: "rs", g: "rs", label: "RS", sub: "rank 1–99", cls: "c", sort: (r) => r.rs, render: (r) => `<span class="pill ${rankCls(r.rs)}">${r.rs ?? "--"}</span>`, help: "Percentile rank of weighted 3/6/12-month return across the universe" },
     { k: "rsHist", g: "rs", label: "RS history", sub: "T-30 → T-15 → T-5 → T0", cls: "c", sort: (r) => (r.rsHist[3] ?? 0) - (r.rsHist[0] ?? 0), render: (r) => `<span class="rsh">${r.rsHist.map((v, i) => `${i ? "<em>→</em>" : ""}<span class="${rankCls(v)}">${v ?? "--"}</span>`).join("")}</span>` },
 
-    { k: "lastEarn", g: "earn", label: "Last earn.", sort: (r) => r.lastEarn ? +r.lastEarn : 0, render: (r) => fmtDate(r.lastEarn) },
+    { k: "lastEarn", g: "earn", label: "Last earn.", sort: (r) => r.lastEarn ? +r.lastEarn : 0, render: (r) => (r.eHist || []).length ? `<span class="ehist" tabindex="0" title="${esc("E-day move, last " + r.eHist.length + " results:\n" + r.eHist.map(([d, v]) => D.fmtShort(new Date(d + "T00:00:00")) + "  " + sgn(v)).join("\n"))}">${fmtDate(r.lastEarn)} <span aria-hidden="true">🕘</span></span>` : fmtDate(r.lastEarn), help: "Most recent results date. Hover the clock for the move on each of the last five results days" },
     { k: "e1", g: "earn", label: "−1D%", sort: (r) => r.e1, render: (r) => `<span class="${cls(r.e1)}">${sgn(r.e1)}</span>` },
     { k: "e0", g: "earn", label: "E-day%", sort: (r) => r.e0, render: (r) => pill(r.e0) },
     { k: "e2", g: "earn", label: "+1D%", sort: (r) => r.e2, render: (r) => `<span class="${cls(r.e2)}">${sgn(r.e2)}</span>` },
@@ -178,15 +184,20 @@
 
     { k: "avgVol", g: "add", label: "Avg vol", sub: "5 ÷ 20 bars", sort: (r) => r.avgVol, render: (r) => r.avgVol == null ? "--" : `<span class="${r.avgVol >= 1.5 ? "pos" : ""}">${nf(r.avgVol, 2)}x</span>`, help: "Average volume of the last 5 bars ÷ last 20 bars" },
     { k: "e200Slope", g: "add", label: "200 EMA", sub: "slope (10 bars)", sort: (r) => r.e200Slope, render: (r) => `<span class="${cls(r.e200Slope)}">${sgn(r.e200Slope, 2)}</span>`, help: "% change of the 200 EMA over 10 bars — positive means the long-term trend is rising" },
+    { k: "e100Slope", g: "add", label: "100 EMA", sub: "slope (10 bars)", sort: (r) => r.e100Slope, render: (r) => r.e100Slope == null ? "--" : `<span class="${cls(r.e100Slope)}">${sgn(r.e100Slope, 2)}</span>${r.emaUp ? ' <span class="pill pos" title="100 and 200 EMAs both rising, 100 above 200">+ve</span>' : ""}`, help: "% change of the 100 EMA over 10 bars. '+ve' means the 100 and 200 EMAs are both rising and the 100 is above the 200" },
+    { k: "mTight", g: "add", label: "M-tight", sub: "quiet months", cls: "c", sort: (r) => r.mTight ?? -1, render: (r) => r.mTight == null ? "--" : `<span class="badge-days" title="Strong month, then ${r.mTight} tight month${r.mTight > 1 ? "s" : ""}">${r.mTight} mo</span>`, help: "Monthly tight setup: a strong bullish month followed by 1–3 quiet months holding its upper half. Shows how many quiet months so far" },
     { k: "rsSlope", g: "add", label: "RS slope", sub: "20 bars", sort: (r) => r.rsSlope, render: (r) => `<span class="${cls(r.rsSlope)}">${sgn(r.rsSlope)}</span>`, help: "% change over 20 bars of the stock's price relative to its benchmark index" },
     { k: "rsiX", g: "add", label: "RSI > MA", sub: "bars since", cls: "c", sort: (r) => r.rsiX ?? 999, render: (r) => r.rsiX == null ? "--" : r.rsiX === 0 ? '<span class="badge-days">today</span>' : `<span class="badge-days">${r.rsiX} ago</span>`, help: "Bars since RSI crossed above its 14-period average (within the last 30)" },
 
     { k: "added", g: "wl", show: () => state.list >= 0, label: "Added", sort: (r) => wlMeta(state.list)[r.ticker]?.d || "", render: (r) => { const m = wlMeta(state.list)[r.ticker]; return m ? D.fmtShort(new Date(m.d + "T00:00:00")) : "--"; } },
     { k: "sinceAdded", g: "wl", show: () => state.list >= 0, label: "Since added", sub: "% change", sort: (r) => { const m = wlMeta(state.list)[r.ticker]; return m && m.p ? (r.price / m.p - 1) * 100 : null; }, render: (r) => { const m = wlMeta(state.list)[r.ticker]; return m && m.p ? pill(+((r.price / m.p - 1) * 100).toFixed(1)) : "--"; }, help: "Change since the stock was added to this watchlist" },
 
+    { k: "wEmas", g: "wk", show: () => state.tf === "daily", label: "Weekly EMAs", sub: "10 · 20 · 50 · 200", cls: "c", sort: (r) => r.w && r.w.emas ? [10, 20, 50, 200].filter((p) => r.w.emas[p]).length : -1, render: (r) => wChips(r.w && r.w.emas), help: "Price versus the 10/20/50/200-week EMAs: green above, red below" },
+    { k: "wRsi", g: "wk", show: () => state.tf === "daily", label: "Weekly RSI", sub: "dot: vs MA", cls: "c", sort: (r) => r.w ? r.w.rsi : -1, render: (r) => r.w ? `${r.w.rsi} <span class="dot ${r.w.rsiAboveMA ? "up" : "dn"}" title="${r.w.rsiAboveMA ? "Above" : "Below"} its 14-week average"></span>` : "--", help: "14-week RSI; the dot shows whether it is above (green) or below (red) its own average" },
+    { k: "wStage", g: "wk", show: () => state.tf === "daily", label: "W-Stage 2", sub: "score /7", cls: "c", sort: (r) => r.w ? r.w.stage2 : -1, render: (r) => r.w ? `${r.w.stage2}/7` : "--", help: "Stage 2 checklist score on weekly candles" },
     { k: "notes", g: "notes", label: "Notes", cls: "l", sort: (r) => notes[r.ticker] || "", render: (r) => `<button class="note-btn ${notes[r.ticker] ? "has" : ""}" data-note="${esc(r.ticker)}">${notes[r.ticker] ? esc(notes[r.ticker]) : "+ Add note"}</button>` },
   ];
-  const GROUPS = { core: "", co: "Company", pv: "Price & volume", since: () => "Since " + (settings.since ? D.fmtShort(new Date(settings.since + "T00:00:00")) : "date"), ema: "EMAs", piv: "Pivots", bo: "Breakouts", pat: "Patterns", rs: "Relative strength", earn: "Earnings reaction", liq: "Liquidity", add: "Additional", wl: "Watchlist", notes: "Research" };
+  const GROUPS = { core: "", co: "Company", pv: "Price & volume", since: () => "Since " + (settings.since ? D.fmtShort(new Date(settings.since + "T00:00:00")) : "date"), ema: "EMAs", piv: "Pivots", bo: "Breakouts", pat: "Patterns", rs: "Relative strength", earn: "Earnings reaction", liq: "Liquidity", add: "Additional", wk: "Weekly (in daily view)", wl: "Watchlist", notes: "Research" };
   const AUTO_GROUPS = ["since", "wl"]; // shown automatically when a date / watchlist is chosen
   const PIV = ["Below S2", "S2-S1", "S1-PP", "PP-R1", "R1-R2", "Above R2"];
   const pivRank = (z) => PIV.indexOf(z);
@@ -221,6 +232,8 @@
       if (n.turnMin != null && r.turnover < n.turnMin * (state.market === "US" ? 1e6 : 1e7)) return false;
       if (f.above50 && !r.emas[50]) return false;
       if (f.above200 && !r.emas[200]) return false;
+      if (f.wAbove && !wUp(r)) return false;
+      if (f.wRsiMA && !(r.w && r.w.rsiAboveMA)) return false;
       if (f.crossRecent && !(crossOf(r) != null && crossOf(r) <= 5)) return false;
       if (f.nearEarn && !(r.nextEarn && (r.nextEarn - today) / 864e5 <= 14)) return false;
       if (n.mcapMin != null && !(r.mcap >= n.mcapMin)) return false;
@@ -302,7 +315,12 @@
   }
 
   // ---------- rendering: main table ----------
-  function visibleCols() { return COLS.filter((c) => (c.g === "core" || !state.hidden.includes(c.g)) && (!c.show || c.show())); }
+  function groupOrder() { const all = Object.keys(GROUPS).filter((g) => g !== "core"); return [...state.order.filter((g) => all.includes(g)), ...all.filter((g) => !state.order.includes(g))]; }
+  function visibleCols() {
+    const ord = groupOrder(), rank = (g) => g === "core" ? -1 : ord.indexOf(g);
+    return COLS.filter((c) => (c.g === "core" || !state.hidden.includes(c.g)) && (!c.show || c.show()))
+      .map((c, i) => [c, i]).sort((a, b) => rank(a[0].g) - rank(b[0].g) || a[1] - b[1]).map((x) => x[0]);
+  }
   function renderStocks() {
     $("#secTabs").hidden = true; $("#secExtra").hidden = true; $("#tableWrap").hidden = false;
     const rows = filtered();
@@ -440,7 +458,7 @@
 
   function renderActiveFilters() {
     const labels = { priceMin: "Price ≥", priceMax: "Price ≤", chgMin: "Chg ≥", chgMax: "Chg ≤", rsiMin: "RSI ≥", rsiMax: "RSI ≤", volMin: "Vol spike ≥", from52Min: "From 52W high ≥", from20Max: "From 20 EMA ≤", stageMin: "Stage 2 ≥", rsMin: "RS ≥", turnMin: "Turnover ≥", above50: "Above 50 EMA", above200: "Above 200 EMA", crossRecent: "EMA cross ≤ 5 bars", nearEarn: "Earnings ≤ 14 days",
-      mcapMin: "M.Cap ≥", mcapMax: "M.Cap ≤", seg: "", rsiXMax: "RSI>MA within", rsT30: "RS T-30 ≥", rsT15: "RS T-15 ≥", rsT5: "RS T-5 ≥", pats: "Candles:", avoidEarn7: "No earnings in 7 days", onlyNotes: "Only stocks with notes" };
+      mcapMin: "M.Cap ≥", mcapMax: "M.Cap ≤", seg: "", rsiXMax: "RSI>MA within", rsT30: "RS T-30 ≥", rsT15: "RS T-15 ≥", rsT5: "RS T-5 ≥", pats: "Candles:", avoidEarn7: "No earnings in 7 days", wAbove: "Above weekly EMAs", wRsiMA: "Weekly RSI > MA", above50: "Above 50 EMA", above200: "Above 200 EMA", crossRecent: "Recent EMA cross", nearEarn: "Earnings in 14 days", onlyNotes: "Only stocks with notes" };
     const shown = (k, v) => k === "seg" ? SEGS[v] : k === "pats" ? v.split(",").map((p) => PATS[p] || p).join(" / ") : v;
     const chips = Object.entries(state.filters).filter(([, v]) => v !== "" && v !== false).map(([k, v]) => `<button class="chip" data-clear="${k}">${labels[k]}${v === true ? "" : " " + esc(shown(k, v))} ✕</button>`);
     if (state.sector.length) chips.unshift(`<button class="chip" data-clear="__sec">${esc(state.sector.length === 1 ? state.sector[0] : state.sector.length + " sectors")} ✕</button>`);
@@ -473,13 +491,14 @@
       <div class="field-lbl">Candlestick pattern on the latest bar <span class="caption">(any of the selected)</span></div>
       <div class="pat-chips">${Object.entries(PATS).map(([k, l]) => `<button class="chip ${BEARISH.includes(k) ? "bear" : ""}" data-pat="${k}" aria-pressed="${(f.pats || "").split(",").includes(k)}">${l}</button>`).join("")}</div>
       <div class="grid-form" style="margin-top:12px">
-        ${[["above50", "Above 50 EMA"], ["above200", "Above 200 EMA"], ["crossRecent", `${settings.crossP.replace("x", "×")} EMA cross in last 5 bars`], ["nearEarn", "Earnings in next 14 days"], ["avoidEarn7", "Avoid earnings in next 7 days"], ["onlyNotes", "Only stocks with my notes"]].map(([k, l]) => `<label class="check"><input type="checkbox" data-f="${k}" ${f[k] ? "checked" : ""}/> ${l}</label>`).join("")}
+        ${[["above50", "Above 50 EMA"], ["above200", "Above 200 EMA"], ...(state.tf === "daily" ? [["wAbove", "Weekly: above 10/20/50-week EMAs"], ["wRsiMA", "Weekly: RSI above its average"]] : []), ["crossRecent", `${settings.crossP.replace("x", "×")} EMA cross in last 5 bars`], ["nearEarn", "Earnings in next 14 days"], ["avoidEarn7", "Avoid earnings in next 7 days"], ["onlyNotes", "Only stocks with my notes"]].map(([k, l]) => `<label class="check"><input type="checkbox" data-f="${k}" ${f[k] ? "checked" : ""}/> ${l}</label>`).join("")}
       </div>
       <div class="panel-actions"><button class="btn" data-act="reset-filters">Reset filters</button><button class="btn primary" data-act="save-template">Save as template…</button></div>`;
   }
   function renderColumnsPanel() {
     const sel = (k, opts) => `<select data-set="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(settings[k]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-    $("#panel-columns").innerHTML = `<h4>Column groups</h4><div class="col-groups">${Object.entries(GROUPS).filter(([g]) => g !== "core" && !AUTO_GROUPS.includes(g)).map(([g, l]) => `<label class="check"><input type="checkbox" data-group="${g}" ${state.hidden.includes(g) ? "" : "checked"}/> ${val(l)}</label>`).join("")}</div>
+    const ord = groupOrder().filter((g) => !AUTO_GROUPS.includes(g));
+    $("#panel-columns").innerHTML = `<h4>Column groups <span class="caption">— tick to show; use the arrows or drag to change the order</span></h4><ol class="col-order">${ord.map((g, i) => `<li draggable="true" data-grp="${g}"><span class="grip" aria-hidden="true">⠿</span><label class="check"><input type="checkbox" data-group="${g}" ${state.hidden.includes(g) ? "" : "checked"}/> ${val(GROUPS[g])}</label><span class="mv"><button class="btn icon ghost" data-mv="${g}" data-dir="-1" aria-label="Move ${esc(val(GROUPS[g]))} left" ${i ? "" : "disabled"}>↑</button><button class="btn icon ghost" data-mv="${g}" data-dir="1" aria-label="Move ${esc(val(GROUPS[g]))} right" ${i < ord.length - 1 ? "" : "disabled"}>↓</button></span></li>`).join("")}</ol>
       <h4 style="margin-top:16px">Display settings <span class="caption">— change what some columns and filters measure</span></h4>
       <div class="grid-form">
         <label class="field">Change period${sel("chgP", [["", `Per bar (${state.tf === "weekly" ? "1 week" : "1 day"})`], ["1", "1 day"], ["5", "1 week"], ["22", "1 month"]])}</label>
@@ -489,7 +508,7 @@
         <label class="field">Gain since date<span class="pair"><input type="date" data-set="since" value="${esc(settings.since)}" max="${isoDay(data.session)}"/>${settings.since ? `<button class="btn ghost" data-act="clear-since" title="Remove the date columns">✕</button>` : ""}</span></label>
       </div>
       <p class="caption">“Gain since date” adds Hist. price and Gain% columns, using daily closes from the last year.</p>
-      <div class="panel-actions"><button class="btn" data-act="reset-settings">Reset display settings</button></div>`;
+      <div class="panel-actions"><button class="btn" data-act="reset-settings">Reset display settings</button><button class="btn" data-act="reset-order">Default column order</button></div>`;
   }
   function renderSavedPanel() {
     $("#panel-saved").innerHTML = `<h4>Saved filter templates</h4>${templates.length ? `<div class="list-rows">${templates.map((t, i) => `<div class="row"><button class="btn" data-load-tpl="${i}">${esc(t.name)}</button><span class="caption">${t.presets.length} scans · ${Object.values(t.filters).filter((v) => v !== "" && v !== false).length} filters${normCap(t.cap).length ? " · " + capLabel(normCap(t.cap)) : ""}${[].concat(t.sector || []).length ? " · " + esc([].concat(t.sector).join(", ")) : ""}</span><button class="btn ghost" data-del-tpl="${i}" aria-label="Delete ${esc(t.name)}">✕</button></div>`).join("")}</div>` : `<p class="empty">No templates yet. Set up scans and filters, then use “Save as template” in the Filters panel or below.</p>`}
@@ -520,9 +539,50 @@
   async function reload() {
     $("#metaLeft").textContent = "Loading…";
     data = await D.load(state.market, state.tf);
+    if (state.tf === "daily" && !data._wJoined) {
+      try { const w = await D.load(state.market, "weekly"); const by = new Map(w.rows.map((x) => [x.ticker, x]));
+        data.rows.forEach((r) => { const x = by.get(r.ticker); if (x) r.w = { rsi: x.rsi, rsiAboveMA: x.rsiAboveMA, emas: x.emas, stage2: x.stage2 }; }); } catch (e) { /* weekly file missing: weekly columns show -- */ }
+      data._wJoined = true;
+    }
     if (settings.since) await ensureCloses();
     renderIndices(); renderBreadth(); renderSectorsSelect(); render();
     const kd = $("#kDate"); if (kd) { kd.hidden = false; kd.textContent = "Close of " + data.session.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + (data.provisional ? " · provisional" : ""); }
+  }
+
+  // ---------- column group order ----------
+  function moveGroup(g, dir, to) {
+    const ord = groupOrder(); const i = ord.indexOf(g); if (i < 0) return;
+    ord.splice(i, 1); ord.splice(to != null ? to : Math.max(0, Math.min(ord.length, i + dir)), 0, g);
+    state.order = ord; store.set("groupOrder", ord); renderColumnsPanel(); render();
+    $(`[data-grp="${g}"] [data-mv]`)?.focus();
+  }
+  let dragGrp = null;
+  document.addEventListener("dragstart", (e) => { const li = e.target.closest && e.target.closest("[data-grp]"); if (li) { dragGrp = li.dataset.grp; e.dataTransfer.effectAllowed = "move"; } });
+  document.addEventListener("dragover", (e) => { if (dragGrp && e.target.closest && e.target.closest("[data-grp]")) e.preventDefault(); });
+  document.addEventListener("drop", (e) => { const li = e.target.closest && e.target.closest("[data-grp]"); if (!dragGrp || !li) return; e.preventDefault(); const to = groupOrder().indexOf(li.dataset.grp); const g = dragGrp; dragGrp = null; if (g !== li.dataset.grp) moveGroup(g, 0, to); });
+  document.addEventListener("dragend", () => { dragGrp = null; });
+
+  // ---------- chart grid: every stock on screen as a small chart ----------
+  const GRID_N = 12;
+  async function openGrid(page) {
+    const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / GRID_N));
+    page = Math.max(0, Math.min(page, pages - 1));
+    openModal(modalHead("Chart grid", `${rows.length} stocks on screen · last 6 months of daily closes · tap a chart for the full view`) + `<div class="cgrid" id="cgrid"><p class="caption">Loading charts…</p></div>`, "xl");
+    const cd = await ensureCloses();
+    const n = 125, dates = cd.dates || [];
+    const spark = (arr) => {
+      const v = (arr || []).slice(-n).filter((x) => x != null); if (v.length < 5) return '<p class="caption">No chart data</p>';
+      const lo = Math.min(...v), hi = Math.max(...v), W = 300, H = 110, sx = W / (v.length - 1), sy = (x) => H - 6 - ((x - lo) / (hi - lo || 1)) * (H - 12);
+      const pts = v.map((x, i) => `${(i * sx).toFixed(1)},${sy(x).toFixed(1)}`).join(" ");
+      const up = v[v.length - 1] >= v[0];
+      return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Price line, ${up ? "up" : "down"} ${sgn((v[v.length - 1] / v[0] - 1) * 100)} over the period"><polyline fill="none" stroke="var(${up ? "--pos" : "--neg"})" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts}"/></svg>`;
+    };
+    const slice = rows.slice(page * GRID_N, page * GRID_N + GRID_N);
+    const box = $("#cgrid"); if (!box) return;
+    box.innerHTML = slice.length ? slice.map((r) => { const a = cd.c ? cd.c[r.ticker] : null; const v = (a || []).slice(-n).filter((x) => x != null); const ch = v.length > 1 ? (v[v.length - 1] / v[0] - 1) * 100 : null;
+      return `<button class="cg" data-open="${esc(r.ticker)}"><span class="h"><b>${esc(r.ticker)}</b><span>${cur()}${nf(r.price, 1)} ${pill(r.chg)}</span></span>${spark(a)}<span class="f"><span>${esc(r.sector)}</span><span>6M ${sgn(ch)} · RS ${r.rs ?? "--"}</span></span></button>`; }).join("")
+      : '<p class="caption">No stocks match these filters.</p>';
+    box.insertAdjacentHTML("afterend", pages > 1 ? `<div class="cg-pager"><button class="btn" data-grid-page="${page - 1}" ${page ? "" : "disabled"}>← Previous</button><span>Page ${page + 1} of ${pages}${dates.length ? " · to " + esc(D.fmtShort(new Date(dates[dates.length - 1] + "T00:00:00"))) : ""}</span><button class="btn" data-grid-page="${page + 1}" ${page < pages - 1 ? "" : "disabled"}>Next →</button></div>` : "");
   }
 
   // ---------- URL hash (share) ----------
@@ -967,14 +1027,16 @@
       if (d.showList != null) { const i = +d.showList; state.list = state.list === i ? -1 : i; state.view = "stocks"; renderListsPanel(); return render(); }
       if (d.copyList != null) return copy(lists[+d.copyList].items.join(","), "Watchlist copied");
       if (d.clearList != null) { if (confirm(`Remove all stocks from ${lists[+d.clearList].name}?`)) { lists[+d.clearList].items = []; lists[+d.clearList].meta = {}; store.set("lists", lists); renderListsPanel(); render(); } return; }
-      if (d.loadTpl != null) { const tp = templates[+d.loadTpl]; Object.assign(state, { presets: [...tp.presets], filters: { ...DEFAULT_FILTERS, ...tp.filters }, cap: normCap(tp.cap), sector: [].concat(tp.sector || []).filter(Boolean), sort: tp.sort || state.sort, view: "stocks" }); toast(`Loaded “${tp.name}”`); return render(); }
+      if (d.loadTpl != null) { const tp = templates[+d.loadTpl]; Object.assign(state, { presets: [...tp.presets], filters: { ...DEFAULT_FILTERS, ...tp.filters }, cap: normCap(tp.cap), sector: [].concat(tp.sector || []).filter(Boolean), sort: tp.sort || state.sort, view: "stocks" }); if (tp.hidden) { state.hidden = [...tp.hidden]; store.set("hiddenGroups", state.hidden); } if (tp.order) { state.order = [...tp.order]; store.set("groupOrder", state.order); } toast(`Loaded “${tp.name}”`); return render(); }
       if (d.delTpl != null) { templates.splice(+d.delTpl, 1); store.set("templates", templates); return renderSavedPanel(); }
       switch (d.act) {
+        case "reset-order": state.order = []; store.set("groupOrder", []); renderColumnsPanel(); return render();
+        case "chart-grid": return openGrid(0);
         case "reset-filters": state.filters = { ...DEFAULT_FILTERS }; renderFiltersPanel(); return render();
         case "reset-settings": settings = { ...SETTINGS_DEF }; store.set("settings", settings); renderColumnsPanel(); return render();
         case "clear-since": settings.since = ""; store.set("settings", settings); renderColumnsPanel(); return render();
         case "save-template": return saveTemplate();
-        case "confirm-template": { const name = $("#tplName").value.trim() || `Template ${templates.length + 1}`; templates.push({ name, presets: [...state.presets], filters: { ...state.filters }, cap: [...state.cap], sector: [...state.sector], sort: { ...state.sort } }); store.set("templates", templates); closeModal(); toast("Template saved"); if (!$("#panel-saved").hidden) renderSavedPanel(); return; }
+        case "confirm-template": { const name = $("#tplName").value.trim() || `Template ${templates.length + 1}`; templates.push({ name, presets: [...state.presets], filters: { ...state.filters }, cap: [...state.cap], sector: [...state.sector], sort: { ...state.sort }, hidden: [...state.hidden], order: [...state.order] }); store.set("templates", templates); closeModal(); toast("Template saved"); if (!$("#panel-saved").hidden) renderSavedPanel(); return; }
         case "copy-chart": if (chartHandle && chartHandle.copyImage) chartHandle.copyImage().then((how) => toast(how === "copied" ? "Chart image copied" : "Chart image downloaded")).catch(() => toast("Couldn't capture the chart")); return;
         case "health-check": return openHealth();
         case "hc-list": return runHealth(lists[+$("#hcList").value].items);
@@ -990,6 +1052,8 @@
       }
       if (t.id === "xlsBtn") return exportScreen();
       if (t.id === "feedbackBtn") return openFeedback();
+      if (d.mv) { moveGroup(d.mv, +d.dir); return; }
+      if (d.gridPage != null) return openGrid(+d.gridPage);
       if (t.id === "copyBtn") { const rows = filtered(); return copy(rows.map((r) => state.market === "US" ? r.ticker : "NSE:" + r.ticker).join(","), `${rows.length} tickers copied (TradingView format)`); }
       if (t.id === "shareBtn") { writeHash(); return copy(location.href, "Link to this screen copied"); }
       if (t.id === "moreBtn") { state.limit += 100; return renderStocks(); }

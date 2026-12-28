@@ -202,14 +202,14 @@ def fetch_earnings(symbol: str):
     try:
         ed = yf.Ticker(symbol).get_earnings_dates(limit=8)
         if ed is None or ed.empty:
-            return None, None
+            return None, None, []
         days = sorted({pd.Timestamp(d).tz_localize(None).normalize() for d in ed.index})
         today = pd.Timestamp(date.today())
         past = [d for d in days if d <= today]
         fut = [d for d in days if d > today]
-        return (past[-1] if past else None), (fut[0] if fut else None)
+        return (past[-1] if past else None), (fut[0] if fut else None), past[-5:]
     except Exception:
-        return None, None
+        return None, None, []
 
 
 # ----------------------------------------------------------------------- per-stock math
@@ -338,7 +338,8 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
     avg9 = v.iloc[-10:-1].mean()
 
     # Earnings reaction (always measured on daily bars)
-    last_e, next_e = earn
+    last_e, next_e = earn[0], earn[1]
+    past_e = earn[2] if len(earn) > 2 else []
     e1 = e0 = e2 = None
     if last_e is not None:
         dc = daily["Close"]
@@ -348,6 +349,43 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
             e0 = rnd((dc.iloc[pos] / dc.iloc[pos - 1] - 1) * 100)
             if pos + 1 < len(dc):
                 e2 = rnd((dc.iloc[pos + 1] / dc.iloc[pos] - 1) * 100)
+
+    # E-day % for each of the last results (newest first), for the earnings-history tooltip
+    e_hist = []
+    dc_all = daily["Close"]
+    for d_ in reversed(past_e):
+        pos = dc_all.index.searchsorted(d_)
+        if 1 <= pos < len(dc_all):
+            e_hist.append([d_.strftime("%Y-%m-%d"), rnd((dc_all.iloc[pos] / dc_all.iloc[pos - 1] - 1) * 100)])
+
+    # Monthly tight setup: a strong bullish month, then 1-3 tight months holding its upper half
+    m_tight = None
+    mo = resample(daily, "ME")
+    if len(mo) >= 6:
+        mo_o, mo_h, mo_l, mo_c = mo["Open"], mo["High"], mo["Low"], mo["Close"]
+        n_mo = len(mo)
+        for k in range(1, 4):  # anchor is k months before the latest
+            a = n_mo - 1 - k
+            if a < 1:
+                break
+            gain = mo_c.iloc[a] / mo_c.iloc[a - 1] - 1
+            a_rng = mo_h.iloc[a] - mo_l.iloc[a]
+            body = mo_c.iloc[a] - mo_o.iloc[a]
+            if gain < 0.08 or a_rng <= 0 or body < 0.5 * a_rng:
+                continue
+            mid = mo_l.iloc[a] + a_rng / 2
+            ok = all((mo_h.iloc[j] - mo_l.iloc[j]) <= 0.6 * a_rng and mo_l.iloc[j] >= mid and mo_c.iloc[j] >= mid
+                     for j in range(a + 1, n_mo))
+            if ok:
+                m_tight = k
+            break
+
+    # EMA slope: 100 and 200 EMAs both rising over 10 bars, 100 above 200
+    e100 = ema(c, 100)
+    e100_slope = rnd((e100.iloc[-1] - e100.iloc[-11]) / e100.iloc[-1] * 100, 2) if len(c) > 110 else None
+    e200_slope = (e200.iloc[-1] - e200.iloc[-11]) / e200.iloc[-1] * 100 if len(c) > 210 else None
+    ema_up = bool(e100_slope is not None and e200_slope is not None and e100_slope > 0 and e200_slope > 0
+                  and e100.iloc[-1] > e200.iloc[-1])
 
     # extra settings-driven fields
     ema_cache = {10: e10, 20: e20, 50: e50, 200: e200}
@@ -421,6 +459,7 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
         "avgVol": rnd(v.iloc[-5:].mean() / v.iloc[-20:].mean()) if v.iloc[-20:].mean() else None,
         "e200Slope": rnd((e200.iloc[-1] - e200.iloc[-11]) / e200.iloc[-1] * 100, 2) if len(c) > 210 else None,
         "rsSlope": rs_slope,
+        "e100Slope": e100_slope, "emaUp": ema_up, "mTight": m_tight, "eHist": e_hist,
         "pat": candle_patterns(o, h, l, c),
         "flag": breakout_hold(o, c, v, price, hi52, [e10.iloc[-1], e20.iloc[-1], e50.iloc[-1]], d_pp, w_pp),
         "_close": c,  # removed before writing
@@ -653,7 +692,7 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
             if bench_close is not None:
                 bench = resample(bench_df, "W-FRI")["Close"] if weekly else bench_close
             try:
-                row = compute_stock(u, df, d, tf, earnings.get(u["ticker"], (None, None)), bench)
+                row = compute_stock(u, df, d, tf, earnings.get(u["ticker"], (None, None, [])), bench)
             except Exception as e:  # keep going on bad symbols
                 print(f"  ! {u['ticker']}: {e}", file=sys.stderr)
                 continue
