@@ -34,6 +34,37 @@ async function axisDocs(page, seen) {
   }
 }
 
+// Pages with Year / Month (or category) dropdowns: pick last month, then the month before, collecting links each time.
+// form: [{sel: css, label: "Monthly Portfolio" | "{MONTH}" | "{YEAR}" | "{MON}"}], submit: optional css/text to click.
+async function fillForms(page, cfg, grab) {
+  const MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const now = new Date();
+  for (const back of [1, 2, 3]) {
+    const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+    const val = (l) => l.replace("{MONTH}", MON[d.getMonth()]).replace("{MON}", MON[d.getMonth()].slice(0, 3)).replace("{YEAR}", String(d.getFullYear()));
+    for (const f of cfg.form) {
+      const want = val(f.label);
+      const ok = await page.evaluate(([sel, w]) => {
+        const s = document.querySelector(sel); if (!s) return false;
+        const o = [...s.options].find((x) => x.text.trim().toLowerCase() === w.toLowerCase()) || [...s.options].find((x) => x.text.trim().toLowerCase().startsWith(w.toLowerCase()));
+        if (!o) return false;
+        s.value = o.value; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true }));
+        if (window.jQuery) window.jQuery(s).trigger("change");
+        return true;
+      }, [f.sel, want]).catch(() => false);
+      if (!ok) await page.selectOption(f.sel, { label: want }, { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(f.wait || 2500);
+    }
+    if (cfg.submit) {
+      const el = (await page.$(cfg.submit).catch(() => null)) || (await page.$(`text=${cfg.submit}`).catch(() => null));
+      if (el) await el.click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(4000);
+    }
+    await grab();
+    if (cfg.formOnce) break;
+  }
+}
+
 async function collect(browser, name, cfg) {
   const ctx = await browser.newContext({ userAgent: UA, viewport: { width: 1300, height: 1000 } });
   const page = await ctx.newPage();
@@ -71,6 +102,7 @@ async function collect(browser, name, cfg) {
     if (el) { await el.click().catch(() => {}); await page.waitForTimeout(3000); }
   }
   await grab();
+  if (cfg.form) await fillForms(page, cfg, grab);
   if (cfg.custom === "axis") await axisDocs(page, seen);
   if (cfg.custom === "whiteoak") {  // the page shows 10 files at a time; ask its file list for more
     const t = await page.evaluate(async () => {
