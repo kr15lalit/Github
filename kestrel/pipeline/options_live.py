@@ -48,7 +48,11 @@ TICK = 0.05                 # NSE option price step
 MIN_PREMIUM = 2.0           # ₹ per share: skip strategies whose net credit or debit is smaller
 MAX_SLIP_SHARE = 0.20       # skip when one tick per leg, in and out, costs more than this share of the max profit
 IV_MIN_DAYS = 60            # days of saved IV before a stock's own IV percentile replaces the IV/HV ratio
-LATE_BUY = dtime(12, 30)    # no new intraday option buys after this
+LATE_BUY = dtime(12, 30)
+ADJ_KINDS = {"ic"}          # neutral strategies also recorded with mechanical adjustments (mode "opta")
+ADJ_DELTA = 0.35            # a short leg past this delta is "tested"
+ADJ_TARGET_DELTA = 0.25     # the safe side is rolled in to about this delta
+ADJ_MIN_DTE = 2.5           # with fewer days left, exit instead of adjusting    # no new intraday option buys after this
 MAX_STOCKS = 18
 STRAT_NAME = {"ic": "Iron condor", "fly": "Long call butterfly", "bps": "Bull put spread", "bcs": "Bull call spread",
               "bcall": "Bear call spread", "bput": "Bear put spread", "buyce": "Buy call", "buype": "Buy put", "icx": "Intraday iron condor"}
@@ -642,6 +646,12 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
                         "spot": it["overview"]["spot"], "view": it["view"], "ivl": it["iv"], "atmIV": it["overview"]["atmIV"],
                         "maxProfit": s["maxProfit"], "maxLoss": s["maxLoss"], "pop": s["pop"], "lot": it.get("lot"),
                         "score": s["pop"] or 0, "of": 100, "checks": [], "failed": [], "rules": 2}
+            if s["kind"] in ADJ_KINDS:
+                base = new[rid]
+                credit0 = round(sum(float(l["price"]) * l.get("n", 1) * (1 if l["side"] == "sell" else -1) for l in base["legs"]), 2)
+                aid = rid.replace("_opt_", "_opta_", 1)
+                new[aid] = {**base, "id": aid, "mode": "opta", "credit0": credit0, "credit": credit0, "realized": 0.0, "adjN": 0, "adj": [],
+                            "legsAt": base["at"], "legsSpot": base["spot"], "legsAll": [dict(l) for l in base["legs"]]}
     for lst, label in ((ideas.get("buy") or [], "buy"), (ideas.get("sell") or [], "sell")):
         for idea in lst:
             rid = f"{now:%Y-%m-%d}_optx_{idea['u']}_{idea['kind']}"
@@ -650,15 +660,15 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
                         "expiry": idea["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in idea["legs"]],
                         "spot": idea["spot"], "uStop": idea.get("uStop"), "maxLoss": idea["risk"], "maxProfit": idea.get("reward"),
                         "lot": idea.get("lot"), "score": 0, "of": 0, "checks": [], "failed": [], "learning": True, "rules": 2}
-    live_keys = {(r.get("t"), r.get("expiry"), r.get("kind")) for r in open_recs.values() if r.get("mode") in ("opt", "optx")}
-    new = {k: v for k, v in new.items() if k not in open_recs and (v["t"], v["expiry"], v["kind"]) not in live_keys}
+    live_keys = {(r.get("mode"), r.get("t"), r.get("expiry"), r.get("kind")) for r in open_recs.values() if r.get("mode") in ("opt", "optx", "opta")}
+    new = {k: v for k, v in new.items() if k not in open_recs and (v["mode"], v["t"], v["expiry"], v["kind"]) not in live_keys}
 
     closed, progress = {}, {}
     for rid, rec in open_recs.items():
-        if rec.get("mode") not in ("opt", "optx"):
+        if rec.get("mode") not in ("opt", "optx", "opta"):
             continue
         ch = get_chain(rec["t"], rec["expiry"], rec["t"] in INDICES)
-        out = score_option_rec(rec, ch, data15, now)
+        out = score_adjusted_rec(rec, ch, data15, now) if rec["mode"] == "opta" else score_option_rec(rec, ch, data15, now)
         if out is None:
             continue
         if out.get("closed"):
@@ -860,3 +870,123 @@ def score_option_rec(rec, ch, data15, now):
                 "pnlShare": round(pnl_x, 2), "pnlLot": round(pnl_x * (rec.get("lot") or 0)), "spotExit": round(ch["spot"], 2),
                 "hitT1": res[0] == "target", "closedOn": str(now.date())}
     return out
+
+
+# ------------------------------------------------------------------------------ adjusted iron condors (mode "opta")
+def _signed_open(legs):
+    return sum(float(l["price"]) * l.get("n", 1) * (1 if l["side"] == "sell" else -1) for l in legs)
+
+
+def _mid(ch, k, typ):
+    q = quote(ch, float(k), typ)
+    return q["mid"] if q and q["mid"] else None
+
+
+def score_adjusted_rec(rec, ch, data15, now):
+    """The same iron condor as its "opt" twin, managed the way the card says: one adjustment, then out.
+    Hourly: book at 50% of all credit collected; exit if the whole position loses 1.5x the ORIGINAL credit (losses are
+    cut as early as the plain version, never later); close the day before expiry. When a short leg's delta passes 0.35,
+    roll the safe side in to about 0.25 delta (same width) if that collects at least MIN_PREMIUM and 2.5+ days remain;
+    otherwise, or when tested a second time, exit. Between updates the 1.5x stop and the target are checked on every
+    15-minute candle. P&L is one trade: every leg opened and closed, per share. Returns progress, {"update": rec} after
+    an adjustment, or a closed outcome."""
+    if ch is None:
+        if exp_dt(rec["expiry"]) < now:
+            return {"closed": True, "result": "nodata", "R": 0, "closedOn": str(now.date())}
+        return None
+    legs = rec["legs"]
+    cv = legs_value(ch, legs)
+    if cv is None:
+        return None
+    realized = float(rec.get("realized") or 0)
+    credit0 = float(rec.get("credit0") or _signed_open(legs))
+    credit = float(rec.get("credit") or credit0)
+    risk = rec.get("maxLoss") or 0
+    total = realized + pnl_per_share(legs, cv)
+    R = round(total / risk, 2) if risk else 0
+    tgt, stp = 0.5 * credit, -1.5 * credit0
+    dte = (exp_dt(rec["expiry"]) - now).total_seconds() / 86400
+    at_day = str(pd.Timestamp(rec["at"]).date())
+    may_close = not (str(now.date()) == at_day and now.time() < dtime(15, 0))
+    log = list(rec.get("adj") or [])
+
+    def closed(result, pnl_total, when=None, est=False, note=None):
+        if note:
+            log.append({"at": now.strftime("%Y-%m-%d %H:%M"), "do": note, "spot": round(ch["spot"], 2)})
+        return {"closed": True, "result": result, "R": round(pnl_total / risk, 2) if risk else 0, "trailR": round(pnl_total / risk, 2) if risk else 0,
+                "exit": None if est else round(cv, 2), "exitAt": (when or now).strftime("%Y-%m-%d %H:%M"), "est": bool(est),
+                "pnlShare": round(pnl_total, 2), "pnlLot": round(pnl_total * (rec.get("lot") or 0)), "spotExit": round(ch["spot"], 2),
+                "hitT1": result == "target", "closedOn": str(now.date()), "adj": log, "adjN": rec.get("adjN", 0), "legsAll": rec.get("legsAll") or legs}
+
+    if may_close:
+        seg = {**rec, "at": rec.get("legsAt") or rec["at"], "spot": rec.get("legsSpot") or rec["spot"], "legs": legs}
+        hit = path_exit(seg, data15, now, tgt - realized, stp - realized)
+        if hit:
+            return closed(hit[0], realized + hit[1], hit[2], True)
+        if total >= tgt:
+            return closed("target", total)
+        if total <= stp:
+            return closed("stop", total)
+        if dte <= 1.2:
+            return closed("time", total)
+
+    # is a short leg tested?
+    t = years_to(rec["expiry"], now)
+    atm = atm_iv(ch) or 0.15
+    tested = None
+    for l in legs:
+        if l["side"] != "sell":
+            continue
+        d = abs(bs_delta(ch["spot"], float(l["strike"]), t, leg_iv(ch, float(l["strike"]), l["type"], atm), l["type"]))
+        if d > ADJ_DELTA and (tested is None or d > tested[1]):
+            tested = (l["type"], d)
+    out = {"nowR": R, "pnlShare": round(total, 2), "spotNow": round(ch["spot"], 2)}
+    if not tested:
+        return out
+    if not may_close:
+        return out
+    if rec.get("adjN", 0) >= 1:
+        return closed("exit", total, note=f"{tested[0]} side tested again: exit the whole position")
+    if dte < ADJ_MIN_DTE:
+        return closed("exit", total, note=f"{tested[0]} side tested with {dte:.1f} days left: too close to expiry to adjust, exit")
+    safe = "PE" if tested[0] == "CE" else "CE"
+    old = [l for l in legs if l["type"] == safe]
+    old_short = next((l for l in old if l["side"] == "sell"), None)
+    old_long = next((l for l in old if l["side"] == "buy"), None)
+    tested_short = next((l for l in legs if l["type"] == tested[0] and l["side"] == "sell"), None)
+    if not (old_short and old_long and tested_short):
+        return closed("exit", total, note="Position shape not recognised: exit")
+    width = abs(float(old_short["strike"]) - float(old_long["strike"]))
+    k = by_delta(ch, safe, ADJ_TARGET_DELTA, now, atm, None)
+    if k is None:
+        return closed("exit", total, note="No strike to roll to: exit")
+    kl = snap(ch, k - width if safe == "PE" else k + width)
+    crossed = (safe == "PE" and k >= float(tested_short["strike"])) or (safe == "CE" and k <= float(tested_short["strike"]))
+    ms, ml = _mid(ch, k, safe), _mid(ch, kl, safe)
+    cs, cl = _mid(ch, old_short["strike"], safe), _mid(ch, old_long["strike"], safe)
+    if None in (ms, ml, cs, cl) or crossed or kl == k:
+        return closed("exit", total, note=f"{tested[0]} side tested; no sensible roll available: exit")
+    extra = (ms - ml) - (cs - cl)                       # new spread's credit minus the cost to close the old one
+    if extra < MIN_PREMIUM or (float(old_short["strike"]) == k):
+        return closed("exit", total, note=f"{tested[0]} side tested; rolling would add only {inr_plain(extra)} a share: exit instead")
+    # re-mark every leg at today's mid so the position restarts from here (P&L so far moves into realized)
+    new_legs = []
+    for l in legs:
+        if l["type"] == safe:
+            continue
+        m = _mid(ch, l["strike"], l["type"])
+        new_legs.append({**l, "price": round(m, 2)})
+    n = old_short.get("n", 1)
+    new_legs += [{"side": "sell", "type": safe, "strike": k, "price": round(ms, 2), "n": n},
+                 {"side": "buy", "type": safe, "strike": kl, "price": round(ml, 2), "n": n}]
+    log.append({"at": now.strftime("%Y-%m-%d %H:%M"), "spot": round(ch["spot"], 2),
+                "do": f"{tested[0]} side tested (delta {tested[1]:.2f}): rolled the {safe} spread from {old_short['strike']:g}/{old_long['strike']:g} "
+                      f"to {k:g}/{kl:g} for {inr_plain(extra)} a share extra credit"})
+    upd = {**rec, "legs": new_legs, "realized": round(total, 2), "credit": round(credit + extra, 2), "adjN": rec.get("adjN", 0) + 1, "adj": log,
+           "legsAt": now.isoformat(timespec="minutes"), "legsSpot": round(ch["spot"], 2),
+           "legsAll": (rec.get("legsAll") or [dict(l) for l in legs]) + new_legs[-2:]}
+    return {**out, "update": upd}
+
+
+def inr_plain(v):
+    return f"₹{v:,.2f}"

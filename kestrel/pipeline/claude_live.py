@@ -476,6 +476,9 @@ def manage(p, data, bars, now):
 WINDOW_DAYS = 20
 
 
+DOC_VERSIONS = {}           # (source, doc id) -> version, from db_list files
+
+
 def load_docs(folder):
     """Documents by id, from a folder of <id>.json files or from a db_list file (one {"id", "data", ...} object a line)."""
     out = {}
@@ -487,6 +490,8 @@ def load_docs(folder):
                 continue
             if isinstance(d, dict) and isinstance(d.get("id"), str) and isinstance(d.get("data"), dict):
                 out[d["id"]] = d["data"]
+                if isinstance(d.get("version"), int):
+                    DOC_VERSIONS[(str(folder), d["id"])] = d["version"]
         return out
     if folder:
         for f in sorted(Path(folder).glob("*.json")):
@@ -627,11 +632,13 @@ def opt_expiry_ok(expiry, now):
         return False
 
 
-def write_batches(folder, writes):
+def write_batches(folder, writes, versions=None):
     """Plan files for the artifact database tools. files_N.json: entries for db_write_files (sets, at most 40 files and
     700 KB a call); deletes_N.json: ops for db_write (at most 40 a call). Apply every files_N first, then deletes_N:
     nothing is deleted before its replacement exists. Journal and snapshot documents are written once and never
-    edited, so an existing one is always at version 1."""
+    edited, so an existing one is always at version 1; adjusted option records are rewritten after an adjustment, so
+    versions ("coll/id" -> version, from the db_list files) gives ifVersion for documents that already exist."""
+    versions = versions or {}
     folder = Path(folder).resolve()
     (folder / "d").mkdir(parents=True, exist_ok=True)
     sets, dels = [], []
@@ -643,9 +650,12 @@ def write_batches(folder, writes):
                 f.write_bytes(Path(body).read_bytes())
             else:
                 f.write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            sets.append(({"op": "set", "path": path, "file_path": str(f)}, f.stat().st_size))
+            e = {"op": "set", "path": path, "file_path": str(f)}
+            if path in versions:
+                e["ifVersion"] = versions[path]
+            sets.append((e, f.stat().st_size))
         else:
-            dels.append({"op": "delete", "path": path, "ifVersion": 1})
+            dels.append({"op": "delete", "path": path, "ifVersion": versions.get(path, 1)})
     out, group, size = [], [], 0
     for e, n in sets:
         if group and (len(group) >= 40 or size + n > 700_000):
@@ -719,7 +729,7 @@ def main():
 
     swing_t = sorted({r["ticker"] for k in cands for r in cands[k]})
     pos_t = sorted({str(p["t"]).upper().strip() for p in positions})
-    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t") and r.get("mode") not in ("opt", "optx")})
+    rec_t = sorted({r["t"] for r in open_recs.values() if r.get("t") and r.get("mode") not in ("opt", "optx", "opta")})
     rec_t += sorted({r["t"] for r in open_recs.values() if r.get("mode") == "optx" and r.get("t") not in options_live.INDICES})
     need_bars = sorted(set(swing_t) | set(rec_t) | {str(p["t"]).upper().strip() for p in positions if p.get("mode") == "positional"})
 
@@ -767,7 +777,7 @@ def main():
     fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs)) if live else {}
     writes, journal, closed = [], [], []
     for rid, rec in sorted(open_recs.items()):
-        if rec.get("mode") in ("opt", "optx"):
+        if rec.get("mode") in ("opt", "optx", "opta"):
             continue                                           # scored by the options section below
         if not data:
             journal.append({**rec, "id": rid})
@@ -788,7 +798,7 @@ def main():
     # options: strategies, intraday learning ideas, saved option trades, option journal
     opt_section = None
     if not a.no_options and (live or a.force) and not a.now:
-        opt_open = {k: v for k, v in open_recs.items() if v.get("mode") in ("opt", "optx")}
+        opt_open = {k: v for k, v in open_recs.items() if v.get("mode") in ("opt", "optx", "opta")}
         try:
             opt_section, onew, oclosed, oprog = options_live.build_options(
                 rows, lambda t: bars.get(t) or get_bars(t)[1], data, now, intra, opt_trades, opt_open, live, iv_hist)
@@ -799,13 +809,21 @@ def main():
             body = {k: v for k, v in out.items() if k != "closed"}
             writes += [("set", "recs", rid, {**opt_open[rid], "id": rid, **body}), ("delete", "open", rid, None)]
         for rid, rec in opt_open.items():
-            if rid not in oclosed:
-                journal.append({**rec, "id": rid, **oprog.get(rid, {})})
+            if rid in oclosed:
+                continue
+            pg = dict(oprog.get(rid, {}))
+            upd = pg.pop("update", None)
+            if upd:                                            # adjusted iron condor: save its new legs
+                upd = {k: v for k, v in upd.items() if k not in ("nowR", "pnlShare", "spotNow")}
+                writes.append(("set", "open", rid, upd))
+                rec = upd
+            journal.append({**rec, "id": rid, **pg})
         if live:
             for rid in [r for r, rec in onew.items() if rec.get("mode") == "opt"]:
                 key = f"{onew[rid]['t']}|{onew[rid]['expiry']}"
                 if key in opt_seen:
                     del onew[rid]                              # already had an idea for this underlying and expiry
+                    onew.pop(rid.replace("_opt_", "_opta_", 1), None)   # and its adjusted twin
                 else:
                     opt_seen.add(key)
             for rid, rec in onew.items():
@@ -840,7 +858,8 @@ def main():
     doc_id = now.strftime("%Y-%m-%d_%H%M")
     old_snaps = [d for d in load_docs(a.snaps) if d != doc_id]
     writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + writes + [("delete", "snaps", d, None) for d in old_snaps]
-    files = write_batches(a.writes, writes) if a.writes else []
+    versions = {f"open/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.open and src == str(a.open)}
+    files = write_batches(a.writes, writes, versions) if a.writes else []
     print(f"OK {doc_id} {doc['mode']} · {counts} · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
           f" · {Path(a.out).stat().st_size // 1024} KB · apply in order: {' '.join(files) or 'none'}")
 
