@@ -66,7 +66,6 @@ AMCS = {
     "NJ": {"url": "https://downloads.njmutualfund.com/njmf_download.php?nme=127", "pick": r"NJ-MF-Monthly-Portfolio", "skip": r"OVERFD|fortnight", "multi": True},
     "Unifi": {"url": "https://unifimf.com/statutorydocuments/#monthly-portfolio-disclosure", "pick": r"/MP-Unifi-", "skip": r"liquid|overnight", "multi": True},
     "Helios": {"url": "https://www.heliosmf.in/portfolio-disclosure", "pick": r"monthly-portfolio-as-on", "skip": r"fortnight|overnight|liquid", "multi": True},
-    "Choice": {"url": "https://choicemf.com/disclosures/monthly-portfolio", "pick": r"Monthly_Portfolio", "skip": r"overnight|liquid|gold|nifty|etf", "multi": True},
     "PPFAS": {"url": "https://amc.ppfas.com/downloads/portfolio-disclosure/", "pick": r"/PPFAS_Monthly_Portfolio_Report_", "skip": r"fortnight"},
 }
 
