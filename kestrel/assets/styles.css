@@ -1147,3 +1147,16 @@ body.scr .wrap { max-width: 1360px; }
 .rel-sp { width: 90px; height: 26px; }
 .pill.amber { background: var(--amber-bg); color: var(--amber); }
 .grid.sidx thead tr.cols th { top: 0; }
+/* mutual funds */
+.mf-sec { margin-top: 16px; }
+.mf-sec h4 { margin: 0 0 8px; }
+.mf-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.mf-kpis div { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.mf-kpis b { font: 700 18px/1.2 var(--display); } .mf-kpis span { font-size: 12px; color: var(--muted); }
+.mf-sec p { font-size: 14px; margin: 6px 0; }
+.mf-t td, .mf-t th { white-space: nowrap; } .grid.mf-t thead tr.cols th { top: 0; }
+.mf-open { font-weight: 700; }
+.fm-pick { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.fm-blk { margin-top: 12px; } .fm-blk h5 { margin: 0 0 6px; font-size: 13px; } .fm-blk h5.pos { color: var(--pos); } .fm-blk h5.neg { color: var(--neg); }
+.fm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 760px) { .mf-kpis { grid-template-columns: 1fr 1fr; } .fm-pick { grid-template-columns: 1fr; } }
