@@ -134,6 +134,10 @@ def clean_scheme(name: str) -> str:
         n = n[:m.start()]
     n = n.strip(" -:)")
     n = re.sub(r"\bPgim\b", "PGIM", n)
+    ACR = {"ELSS", "ETF", "MNC", "PSU", "ESG", "FOF", "BSE", "TIGER", "PGIM", "HDFC", "ICICI", "BFSI", "SBI", "DSP", "UTI", "LIC", "HSBC"}
+    if not n.isupper():  # mixed case with a shouted word: 'Bank Of India Multi Cap FUND'
+        n = re.sub(r"\b[A-Z]{3,}\b", lambda m: m.group(0) if m.group(0) in ACR else m.group(0).title(), n)
+    n = re.sub(r"\bOf\b", "of", n) if re.match(r"Bank Of India", n) else n
     if n.isupper():
         n = n.title()
         for w in ("ELSS", "ETF", "MNC", "PSU", "IT", "ESG", "FOF", "BSE", "TIGER", "PGIM", "JM", "SBI", "DSP", "HDFC", "ICICI", "UTI", "LIC", "NJ", "HSBC", "BOI", "BFSI"):
