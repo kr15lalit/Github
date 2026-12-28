@@ -93,10 +93,10 @@
     if (m === "red") watch.push("the market banner turning amber or green");
     var change = watch.length ? (c.kind ? "Watch for: " : "It would look better with ") + watch.slice(0, 2).join(" and ") + "." : "";
     var todo, link = null;
-    if (c.kind && m === "green" && !soon) { todo = "Plan the trade before buying: decide your stop and how much to risk."; link = ["learn.html#plan", "How to plan it"]; }
-    else if (c.kind) { todo = m === "red" ? "It passes, but the market is weak: wait, or trade very small." : soon ? "It passes, but results are close: most traders wait until after them." : "It passes, but the market is mixed: trade smaller than usual."; link = ["learn.html#plan", "How to plan it"]; }
-    else if (c.n >= 5) { todo = "Add it to a watchlist and check again in a few days."; }
-    else { todo = "Skip it for now. Today's Pullbacks scan lists stocks in better shape."; link = ["screener.html?preset=pull", "Open Pullbacks"]; }
+    if (c.kind && m === "green" && !soon) { todo = "The playbook's next step is planning: a stop and a position size come before any trade."; link = ["learn.html#plan", "How to plan it"]; }
+    else if (c.kind) { todo = m === "red" ? "The rules pass, but in a weak market the playbook waits or uses very small size." : soon ? "The rules pass, but the playbook avoids new trades this close to results." : "The rules pass; in a mixed market the playbook uses smaller size."; link = ["learn.html#plan", "How to plan it"]; }
+    else if (c.n >= 5) { todo = "The playbook would keep it on a watchlist and check again in a few days."; }
+    else { todo = "The playbook would pass on it for now. The Pullbacks scan lists stocks that meet more checks."; link = ["screener.html?preset=pull", "Open Pullbacks"]; }
     return { answer: answer, tone: c.kind ? "ok" : c.n >= 5 ? "mid" : "no", why: why, change: change, todo: todo, link: link };
   }
   // Score a candidate on the 9 checks Today uses to sort setups.

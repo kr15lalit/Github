@@ -640,7 +640,7 @@
     if (state.market !== "IN" || state.tf !== "daily" || !window.Kestrel.rules) return "";
     const c = Kestrel.rules.checklist(r, data.session);
     const pl = Kestrel.rules.plain(r, c, Kestrel.rules.mood(data.breadth), data.session);
-    const box = `<div class="s-plain ${pl.tone}"><div class="a">${esc(pl.answer)}</div><p>${esc(pl.why)}</p>${pl.change ? `<p>${esc(pl.change)}</p>` : ""}<p class="todo"><b>What to do:</b> ${esc(pl.todo)}${pl.link ? ` <a href="${pl.link[0]}">${esc(pl.link[1])} →</a>` : ""}</p></div>`;
+    const box = `<div class="s-plain ${pl.tone}"><div class="a">${esc(pl.answer)}</div><p>${esc(pl.why)}</p>${pl.change ? `<p>${esc(pl.change)}</p>` : ""}<p class="todo"><b>Playbook:</b> ${esc(pl.todo)}${pl.link ? ` <a href="${pl.link[0]}">${esc(pl.link[1])} →</a>` : ""}</p></div>`;
     return `<section class="s-check" aria-label="What this means">${box}<div class="h"><b>Swing checklist</b><span class="v ${pl.tone}">Passes ${c.n} of ${c.of}</span></div><ul>${c.items.map((x) => `<li class="${x.warn ? "wn" : x.ok ? "ok" : "no"}"><i aria-hidden="true">${x.warn ? "!" : x.ok ? "✓" : "✕"}</i><span>${esc(x.t)}</span><small>${esc(x.v)}</small></li>`).join("")}</ul></section>`;
   }
   function openIndex(i) {
