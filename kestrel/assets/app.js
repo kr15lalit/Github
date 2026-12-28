@@ -379,7 +379,49 @@
     return data.provisional ? ` <span class="demo-flag" title="Yahoo hasn't published the official daily bar for ${esc(data.provisional.date)} yet, so it was built from hourly data. Closes may differ slightly from the official close and volume is incomplete. It is replaced automatically on the next refresh.">PROVISIONAL</span>` : "";
   }
   // ---------- sector dashboards: money flow, CMF heatmap, RS leadership ----------
-  const SEC_TABS = [["table", "Rotation table"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
+  const SEC_TABS = [["table", "Rotation table"], ["idx", "Sectoral indices"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
+  // ---------- sectoral indices (data/IN-sectoridx.json) ----------
+  let secIdx = null, secIdxSort = { k: "chg22", dir: -1 };
+  const loadSecIdx = () => secIdx || (secIdx = fetch(`data/${state.market}-sectoridx.json`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.json(); }).catch((e) => { secIdx = null; throw e; }));
+  const idxTrend = (x) => x.stage2 >= 6 && x.emas[50] ? ["pos", "Uptrend"] : x.stage2 <= 2 && !x.emas[200] ? ["neg", "Downtrend"] : !x.emas[50] && x.emas[200] ? ["amber", "Pulling back"] : ["", "Mixed"];
+  const relSpark = (v) => { if (!v || v.length < 5) return ""; const lo = Math.min(...v), hi = Math.max(...v), W = 90, H = 26; const pts = v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - ((x - lo) / (hi - lo || 1)) * (H - 4)).toFixed(1)}`).join(" "); const up = v[v.length - 1] >= v[0]; return `<svg class="rel-sp" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="var(${up ? "--pos" : "--neg"})" stroke-width="1.6" points="${pts}"/></svg>`; };
+  const IDX_COLS = [
+    ["name", "Index", "l"], ["price", "Value"], ["chg", "1D"], ["chg5", "1W"], ["chg22", "1M"], ["chg66", "3M"], ["chg250", "1Y"],
+    ["rel20", "vs Nifty", "c", "Change in the index relative to the Nifty 50 over 20 sessions; the line shows the last 60"], ["rsi", "RSI", "c"], ["emas", "EMAs", "c", "Price above the 10/20/50/200-day EMAs: green above, red below"],
+    ["from20", "% from 20 EMA"], ["from52", "From 52W high"], ["stage2", "Stage 2", "c"], ["trend", "Trend", "c"],
+  ];
+  function secIdxHtml(j) {
+    const val_ = (x, k) => k === "rel20" ? (x.rel ? x.rel["20"] : null) : k === "trend" ? x.stage2 : k === "emas" ? Object.values(x.emas).filter(Boolean).length : x[k];
+    const rows = [...j.rows].sort((a, b) => { const k = secIdxSort.k; if (k === "name") return a.name.localeCompare(b.name) * secIdxSort.dir; return ((val_(a, k) ?? -1e9) - (val_(b, k) ?? -1e9)) * secIdxSort.dir; });
+    const lead = rows.filter((x) => x.rel && x.rel["20"] > 0).length;
+    const dates = [...new Set(j.rows.map((x) => x.date))].sort();
+    const cell = (x, k) => {
+      switch (k) {
+        case "name": return `<button class="tk" data-sidx="${esc(x.symbol)}" title="Open the ${esc(x.name)} chart">${esc(x.name)}</button>`;
+        case "price": return nf(x.price, 0);
+        case "chg": return pill(x.chg);
+        case "rel20": return x.rel ? `<span class="rel"><span class="${cls(x.rel["20"])}">${sgn(x.rel["20"])}</span>${relSpark(x.relHist)}</span>` : "--";
+        case "rsi": return `${x.rsi} <span class="dot ${x.rsiAboveMA ? "up" : "dn"}" title="${x.rsiAboveMA ? "Above" : "Below"} its 14-day average"></span>`;
+        case "emas": return `<span class="emas">${[10, 20, 50, 200].map((p) => `<span class="${x.emas[p] ? "up" : "dn"}">${p}</span>`).join("")}</span>`;
+        case "stage2": return `${x.stage2}/7`;
+        case "trend": { const t = idxTrend(x); return `<span class="pill ${t[0]}">${t[1]}</span>`; }
+        default: return `<span class="${cls(x[k])}">${sgn(x[k])}</span>`;
+      }
+    };
+    return `<div class="sec-help"><b>Nifty's sector indices, read like stocks.</b> ${lead} of ${rows.length} are beating the Nifty 50 over the last month. Tap an index for its chart, or a header to sort.${dates.length ? ` <span class="caption">Index prices from Yahoo Finance, to ${esc(shortD(dates[dates.length - 1]))}; they can run a day behind stock prices.</span>` : ""}</div>
+      <div class="table-wrap"><table class="grid sidx"><thead><tr class="cols">${IDX_COLS.map(([k, l, c, help]) => `<th class="${c || ""} sortable ${secIdxSort.k === k ? "sorted" : ""}" data-sidx-sort="${k}" tabindex="0" ${help ? `title="${esc(help)}"` : ""} aria-sort="${secIdxSort.k === k ? (secIdxSort.dir > 0 ? "ascending" : "descending") : "none"}">${l}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map((x) => `<tr>${IDX_COLS.map(([k, , c]) => `<td class="${c || ""}">${cell(x, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  async function renderSecIdx(box) {
+    if (state.market !== "IN") { box.innerHTML = `<p class="caption" style="padding:16px">Sectoral indices are available for India only.</p>`; return; }
+    box.innerHTML = '<p class="caption" style="padding:16px">Loading sectoral indices…</p>';
+    try { const j = await loadSecIdx(); if (state.secTab === "idx") box.innerHTML = secIdxHtml(j); }
+    catch (e) { box.innerHTML = `<p class="caption" style="padding:16px">Sectoral index data isn't available yet. It is written by the data pipeline on its next run.</p>`; }
+  }
+  async function openSecIdx(sym) {
+    const j = await loadSecIdx(); const x = j.rows.find((r) => r.symbol === sym); if (!x) return;
+    openIndex(-1, { name: x.name, symbol: x.symbol, file: x.file, value: x.price, chg: x.chg, sub: "Sectoral index · " + x.symbol });
+  }
   const secFlowCache = {};
   function loadSecFlows() {
     const m = state.market;
@@ -409,6 +451,7 @@
   async function renderSecExtra() {
     const box = $("#secExtra");
     if (state.secTab === "lead") { box.innerHTML = rsLeadership(); return; }
+    if (state.secTab === "idx") return renderSecIdx(box);
     box.innerHTML = '<p class="caption" style="padding:16px">Loading sector flows…</p>';
     let j;
     try { j = await loadSecFlows(); }
@@ -703,12 +746,12 @@
     const box = `<div class="s-plain ${pl.tone}"><div class="a">${esc(pl.answer)}</div><p>${esc(pl.why)}</p>${pl.change ? `<p>${esc(pl.change)}</p>` : ""}<p class="todo"><b>Playbook:</b> ${esc(pl.todo)}${pl.link ? ` <a href="${pl.link[0]}">${esc(pl.link[1])} →</a>` : ""}</p></div>`;
     return `<section class="s-check" aria-label="What this means">${box}<div class="h"><b>Swing checklist</b><span class="v ${pl.tone}">Passes ${c.n} of ${c.of}</span></div><ul>${c.items.map((x) => `<li class="${x.warn ? "wn" : x.ok ? "ok" : "no"}"><i aria-hidden="true">${x.warn ? "!" : x.ok ? "✓" : "✕"}</i><span>${esc(x.t)}</span><small>${esc(x.v)}</small></li>`).join("")}</ul></section>`;
   }
-  function openIndex(i) {
-    const x = data.indices[i]; if (!x || !x.file) return;
+  function openIndex(i, obj) {
+    const x = obj || data.indices[i]; if (!x || !x.file) return;
     indexRow = { ticker: x.symbol, name: x.name, sector: "Index", isIndex: true };
     chartTf = state.tf;
     destroyChart();
-    openModal(`<div class="modal-head"><div><h3 id="modalTitle">${esc(x.name)} <span style="font-weight:800;margin-left:8px">${nf(x.value, 2)}</span> ${pill(x.chg)}</h3><p>Benchmark index · ${esc(x.symbol)}</p></div><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
+    openModal(`<div class="modal-head"><div><h3 id="modalTitle">${esc(x.name)} <span style="font-weight:800;margin-left:8px">${nf(x.value, 2)}</span> ${pill(x.chg)}</h3><p>${esc(x.sub || "Benchmark index · " + x.symbol)}</p></div><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
       <div class="modal-body">${chartToolbar()}${drawBar()}<div class="chart-legend" id="chartLegend"></div><div class="stock-chart" id="stockChart"></div></div>
       <div class="modal-foot"><span class="caption" style="margin-right:auto">Scroll to zoom · drag to pan</span><button class="btn" data-close>Close</button></div>`, "xl");
     $("#modalBox").dataset.ticker = x.symbol;
@@ -982,7 +1025,7 @@
       if (e.target.closest("#capBtn")) return setCapMenu($("#capMenu").hidden);
       if (e.target.closest("[data-cap-all]")) { state.cap = []; state.limit = 100; renderCap(); return render(); }
       if (e.target.closest("[data-cap-done]")) return setCapMenu(false);
-      const t = e.target.closest("button, [data-open], [data-sort], [data-ssort], a, label"); if (!t) { $("#suggest").hidden = true; return; }
+      const t = e.target.closest("button, [data-open], [data-sort], [data-ssort], [data-sidx-sort], a, label"); if (!t) { $("#suggest").hidden = true; return; }
       const d = t.dataset;
       if (!t.closest(".search")) $("#suggest").hidden = true;
       if (d.market && d.market !== state.market) { state.market = d.market; state.sector = []; state.limit = 100; state.list = -1; return reload(); }
@@ -1001,6 +1044,8 @@
         $("#suggest").hidden = true; return openStock(d.open);
       }
       if (d.index != null) return openIndex(+d.index);
+      if (d.sidx) return openSecIdx(d.sidx);
+      if (d.sidxSort) { const k = d.sidxSort; secIdxSort = secIdxSort.k === k ? { k, dir: -secIdxSort.dir } : { k, dir: k === "name" ? 1 : -1 }; return renderSecExtra(); }
       if (d.stab) { state.secTab = d.stab; return render(); }
       if (d.flow) { state.flowMode = d.flow; return renderSecExtra(); }
       if (d.bscope) return openBreadth(d.bkey, d.bscope);
@@ -1116,7 +1161,7 @@
         const pick = items[hl] || items[0];  // Enter opens the highlighted match, or the top one
         if (e.key === "Enter" && pick) { e.preventDefault(); openFromSearch(pick.dataset.open); }
       }
-      if (e.key === "Enter" && e.target.dataset && e.target.dataset.sort) e.target.click();
+      if (e.key === "Enter" && e.target.dataset && (e.target.dataset.sort || e.target.dataset.sidxSort)) e.target.click();
       if (e.key === "Enter" && e.target.id === "tplName") $('[data-act="confirm-template"]').click();
       if (e.key === "Enter" && e.target.id === "hcText") $('[data-act="hc-text"]').click();
     });
