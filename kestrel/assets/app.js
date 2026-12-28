@@ -624,7 +624,7 @@
         <div class="chart-legend" id="chartLegend"></div>
         <div class="stock-chart" id="stockChart"></div>
         ${checkHtml(r)}
-        <div class="ai-bar"><button class="btn ai-btn" data-ai="${esc(r.ticker)}" aria-expanded="false" aria-controls="aiPanel"><span aria-hidden="true">✨</span> AI analysis</button><span class="caption">An educational read of this chart — not investment advice</span></div>
+        <div class="ai-bar"><button class="btn ai-btn" data-ai="${esc(r.ticker)}" aria-expanded="false" aria-controls="aiPanel"><span aria-hidden="true">✨</span> Detailed chart read</button><span class="caption">Trend, levels and risks in more detail. Educational, not investment advice</span></div>
         <section class="ai-panel" id="aiPanel" hidden aria-live="polite"></section>
         <div class="stats">
           <div><span>RSI (14)</span><b>${r.rsi}</b></div><div><span>RS rank</span><b>${r.rs ?? "--"}</b></div><div><span>Stage 2</span><b>${r.stage2}/7</b></div><div><span>From 52W high</span><b>${sgn(r.from52)}</b></div>
@@ -639,9 +639,9 @@
   function checkHtml(r) {
     if (state.market !== "IN" || state.tf !== "daily" || !window.Kestrel.rules) return "";
     const c = Kestrel.rules.checklist(r, data.session);
-    const v = c.kind === "pull" ? ["ok", "Fits the pullback rules"] : c.kind === "bo" ? ["ok", "Fits the breakout rules"] : c.n >= 5 ? ["mid", "Close, not a setup yet"] : ["no", "Not a setup"];
-    const tip = c.kind ? "It passes Kestrel's swing rules today. Still check the chart and plan your stop before buying." : c.n >= 5 ? `Passes ${c.n} of ${c.of}. Worth watching for a better entry.` : `Passes ${c.n} of ${c.of}. It needs a stronger trend first.`;
-    return `<section class="s-check" aria-label="Swing checklist"><div class="h"><b>Swing checklist</b><span class="v ${v[0]}">${v[1]}</span></div><p>${tip}</p><ul>${c.items.map((x) => `<li class="${x.warn ? "wn" : x.ok ? "ok" : "no"}"><i aria-hidden="true">${x.warn ? "!" : x.ok ? "✓" : "✕"}</i><span>${esc(x.t)}</span><small>${esc(x.v)}</small></li>`).join("")}</ul></section>`;
+    const pl = Kestrel.rules.plain(r, c, Kestrel.rules.mood(data.breadth), data.session);
+    const box = `<div class="s-plain ${pl.tone}"><div class="a">${esc(pl.answer)}</div><p>${esc(pl.why)}</p>${pl.change ? `<p>${esc(pl.change)}</p>` : ""}<p class="todo"><b>What to do:</b> ${esc(pl.todo)}${pl.link ? ` <a href="${pl.link[0]}">${esc(pl.link[1])} →</a>` : ""}</p></div>`;
+    return `<section class="s-check" aria-label="What this means">${box}<div class="h"><b>Swing checklist</b><span class="v ${pl.tone}">Passes ${c.n} of ${c.of}</span></div><ul>${c.items.map((x) => `<li class="${x.warn ? "wn" : x.ok ? "ok" : "no"}"><i aria-hidden="true">${x.warn ? "!" : x.ok ? "✓" : "✕"}</i><span>${esc(x.t)}</span><small>${esc(x.v)}</small></li>`).join("")}</ul></section>`;
   }
   function openIndex(i) {
     const x = data.indices[i]; if (!x || !x.file) return;
