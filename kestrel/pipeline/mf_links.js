@@ -42,6 +42,16 @@ async function collect(browser, name, cfg) {
     const links = await page.$$eval("a", (a) => a.map((x) => [x.innerText.trim().replace(/\s+/g, " ").slice(0, 160), x.href, (x.closest("tr,li,div") || x).innerText.trim().replace(/\s+/g, " ").slice(0, 200)]));
     for (const [t, h, ctxText] of links) if (h && /^https?:/.test(h) && !seen.has(h)) seen.set(h, { text: t, href: h, context: ctxText });
   };
+  // Some sites only list their files in data the page fetches: keep spreadsheet links seen in those responses too.
+  page.on("response", async (r) => {
+    const ct = r.headers()["content-type"] || "";
+    if (!/json|text\/plain|javascript/.test(ct)) return;
+    try {
+      const t = await r.text();
+      const m = t.match(/https?:(?:\\?\/){2}[^"'\s<>]+?\.(?:xlsx?|xlsm|zip)\b/gi);
+      if (m) for (let h of m.slice(0, 2000)) { h = h.replace(/\\\//g, "/"); if (!seen.has(h)) seen.set(h, { text: "", href: h, context: "" }); }
+    } catch (e) { /* ignore */ }
+  });
   let error = "";
   try {
     await page.goto(cfg.url, { waitUntil: "networkidle", timeout: 60000 });
@@ -62,6 +72,13 @@ async function collect(browser, name, cfg) {
   }
   await grab();
   if (cfg.custom === "axis") await axisDocs(page, seen);
+  if (cfg.custom === "whiteoak") {  // the page shows 10 files at a time; ask its file list for more
+    const t = await page.evaluate(async () => {
+      const r = await fetch("https://cms.whiteoakamc.com/api/scheme-portfolios?pagination%5Bpage%5D=1&pagination%5BpageSize%5D=100&sort%5B0%5D=published_date:desc&sort%5B1%5D=id:desc&populate=*");
+      return r.ok ? r.text() : "";
+    }).catch(() => "");
+    for (const h of t.match(/https?:\/\/[^"'\s<>]+?\.xlsx?\b/gi) || []) if (!seen.has(h)) seen.set(h, { text: "", href: h, context: "" });
+  }
   for (let i = 0; i < (cfg.pages || 0); i++) {
     const next = await page.$(cfg.next || "text=Next");
     if (!next) break;

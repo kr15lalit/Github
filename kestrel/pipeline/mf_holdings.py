@@ -15,6 +15,7 @@ an index, not a manager's view. Fund houses whose sites refuse automated visitor
 from __future__ import annotations
 
 import argparse
+import datetime
 import gzip
 import json
 import re
@@ -47,6 +48,16 @@ AMCS = {
                       "pick": r"month-end-portfolio.*scheme.portfolio.details", "skip": r"fortnight"},
     "DSP": {"url": "https://www.dspim.com/mandatory-disclosures/portfolio-disclosures", "pick": r"monthend-portfolio", "skip": r"fortnight|debt"},
     "Axis": {"url": "https://www.axismf.com/statutory-disclosures", "custom": "axis", "pick": r"Monthly_Portfolio_\d", "skip": r"fortnight|debt|daily|weekly"},
+    "Bank of India": {"url": "https://www.boimf.in/investor-corner#t2", "pick": r"monthly-portfolio---", "skip": r"fortnight|debt"},
+    "Mirae Asset": {"url": "https://www.miraeassetmf.co.in/downloads/portfolio", "pick": r"/portfolios/[a-z0-9]+_[a-z]{3}20\d\d\.xlsx",
+                    "skip": r"fortnight|half", "multi": True, "pages": 14, "next": "li.page-item.next a", "guess_prev": True},
+    "WhiteOak Capital": {"url": "https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios", "pick": r"content\.whiteoakamc\.com/WOC_",
+                         "skip": r"fortnight|liquid|overnight|duration|money|gilt|bond", "multi": True, "custom": "whiteoak"},
+    "quant": {"api": "quant", "pick": r"monthly.?portfolio|portfolio.?monthly", "skip": r"fortnight|half"},
+    "NJ": {"url": "https://downloads.njmutualfund.com/njmf_download.php?nme=127", "pick": r"NJ-MF-Monthly-Portfolio", "skip": r"OVERFD|fortnight", "multi": True},
+    "Unifi": {"url": "https://unifimf.com/statutorydocuments/#monthly-portfolio-disclosure", "pick": r"/MP-Unifi-", "skip": r"liquid|overnight", "multi": True},
+    "Helios": {"url": "https://www.heliosmf.in/portfolio-disclosure", "pick": r"monthly-portfolio-as-on", "skip": r"fortnight|overnight|liquid", "multi": True},
+    "Choice": {"url": "https://choicemf.com/disclosures/monthly-portfolio", "pick": r"Monthly_Portfolio", "skip": r"overnight|liquid|gold|nifty|etf", "multi": True},
     "PPFAS": {"url": "https://amc.ppfas.com/downloads/portfolio-disclosure/", "pick": r"/PPFAS_Monthly_Portfolio_Report_", "skip": r"fortnight"},
 }
 
@@ -112,6 +123,24 @@ def save_state(month: str, st: dict):
     (STATE / f"{month}.json.gz").write_bytes(gzip.compress(json.dumps(st, separators=(",", ":")).encode(), 9))
 
 
+def api_links(kind: str) -> list:
+    """Link lists that a site serves as data (no browser needed)."""
+    out = []
+    if kind == "quant":
+        for y in {str(datetime.date.today().year), str(datetime.date.today().year - 1)}:
+            req = urllib.request.Request("https://quantmutual.com/statutorydisclosures.aspx/displaydisclouser",
+                                         data=json.dumps({"id": y, "cat": "Monthly Portfolio"}).encode(),
+                                         headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": UA})
+            try:
+                html = json.loads(urllib.request.urlopen(req, timeout=60).read())["d"]
+            except Exception as e:
+                print(f"! quant list {y}: {e}", file=sys.stderr)
+                continue
+            for h, t in re.findall(r"href='([^']+)'[^>]*>([^<]+)<", html):
+                out.append({"text": t, "href": urllib.parse.urljoin("https://quantmutual.com/", h), "context": t})
+    return out
+
+
 def files_by_month(amc: str, cfg: dict, links: list) -> dict:
     pick, skip = re.compile(cfg["pick"], re.I), re.compile(cfg.get("skip") or r"^\b$", re.I)
     out = defaultdict(list)
@@ -128,11 +157,38 @@ def files_by_month(amc: str, cfg: dict, links: list) -> dict:
     return out
 
 
-def parse_files(urls: list) -> dict:
+MON_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+MON_END = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def guess_prev_url(u: str, m: str, pm: str):
+    """Swap the month in a file name ('alpha_nov2026.xlsx' -> 'alpha_oct2026.xlsx'); None if no month token found."""
+    y, mo = int(m[:4]), int(m[5:])
+    py, pmo = int(pm[:4]), int(pm[5:])
+    base = u.rsplit("/", 1)
+    name = base[-1]
+    subs = [
+        (f"{MON_FULL[mo-1]}{y}", f"{MON_FULL[pmo-1]}{py}"), (f"{MON_FULL[mo-1][:3]}{y}", f"{MON_FULL[pmo-1][:3]}{py}"),
+        (f"{MON_FULL[mo-1][:3].lower()}{y}", f"{MON_FULL[pmo-1][:3].lower()}{py}"),
+        (f"{MON_FULL[mo-1].lower()}{y}", f"{MON_FULL[pmo-1].lower()}{py}"),
+    ]
+    for a, b in subs:
+        if a in name:
+            return base[0] + "/" + name.replace(a, b) if len(base) == 2 else name.replace(a, b)
+    return None
+
+
+def parse_files(urls: list, tolerant: bool = False) -> dict:
     """{scheme name: [[isin, qty, pct], ...]} for active equity/hybrid schemes in these workbooks."""
     schemes = {}
     for u in urls:
-        content = fetch(u)
+        try:
+            content = fetch(u)
+        except Exception as e:
+            if not tolerant:
+                raise
+            print(f"   skip {u.rsplit('/', 1)[-1][:60]}: {str(e)[:60]}", file=sys.stderr)
+            continue
         for name, rows in mf_parse.parse_workbook(content, u.split("?")[0]):
             if not mf_parse.is_active_equity(name):
                 continue
@@ -276,7 +332,7 @@ def main():
     else:
         cfg = STATE / "_links_cfg.json"
         STATE.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(json.dumps({k: {**{x: v[x] for x in ("url", "clicks", "pages", "next", "custom") if x in v}, "expect": v["pick"]} for k, v in amcs.items()}))
+        cfg.write_text(json.dumps({k: {**{x: v[x] for x in ("url", "clicks", "pages", "next", "custom") if x in v}, "expect": v["pick"]} for k, v in amcs.items() if "url" in v}))
         lp = STATE / "_links.json"
         subprocess.run(["node", str(ROOT / "pipeline" / "mf_links.js"), str(cfg), str(lp)], check=True)
         links = json.loads(lp.read_text())
@@ -292,18 +348,25 @@ def main():
 
     latest = {}
     for amc, cfg in amcs.items():
-        by = files_by_month(amc, cfg, links.get(amc, {}).get("links", []))
+        found = api_links(cfg["api"]) if cfg.get("api") else links.get(amc, {}).get("links", [])
+        by = files_by_month(amc, cfg, found)
         if not by:
             print(f"! {amc}: no monthly portfolio links found ({links.get(amc, {}).get('error', '')})", file=sys.stderr)
             continue
         months = sorted(by)[::-1][:2]
+        if len(months) == 1 and cfg.get("guess_prev"):
+            pm = prev_month(months[0])
+            guessed = [g for g in (guess_prev_url(u, months[0], pm) for u in by[months[0]]) if g]
+            if guessed:
+                by[pm] = guessed
+                months.append(pm)
         latest[amc] = months[0]
         for m in months:
             if amc in st(m):
                 continue
             urls = by[m] if cfg.get("multi") else by[m][:1]
             try:
-                sch = parse_files(urls)
+                sch = parse_files(urls, tolerant=bool(cfg.get("multi")))
             except Exception as e:
                 print(f"! {amc} {m}: {e}", file=sys.stderr)
                 continue
