@@ -1045,6 +1045,8 @@
     const open = qs.get("open"), stock = qs.get("stock"), wlT = qs.get("t");
     if (qs.toString()) history.replaceState(null, "", location.pathname + location.hash);
     if (stock) return openStock(stock.toUpperCase());
+    const ix = qs.get("index");                          // ?index=NIFTY or BANKNIFTY opens that index chart
+    if (ix) { const sym = { NIFTY: "^NSEI", BANKNIFTY: "^NSEBANK", NIFTY100: "^CNX100", MIDCAP50: "^NSEMDCP50" }[ix.toUpperCase()] || ix; const i = (data.indices || []).findIndex((x) => x.symbol === sym); if (i >= 0) return openIndex(i); }
     if (qs.get("wl") != null && wlT) return openSharedList(qs.get("wl"), wlT.split(","));
     if (open === "feedback") return openFeedback();
     if (open === "checkup") return openHealth();
