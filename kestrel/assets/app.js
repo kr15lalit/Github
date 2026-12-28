@@ -24,7 +24,7 @@
     market: "IN", tf: "daily", view: "stocks", cap: [], sector: [], q: "",
     presets: [], filters: { ...DEFAULT_FILTERS }, list: -1,
     sort: { key: "chg", dir: -1 }, limit: 100, secTab: "table", flowMode: "ad",
-    hidden: store.get("hiddenGroups", ["add"]), health: store.get("health", true),
+    hidden: store.get("hiddenGroups", ["add"]), health: store.get("health2", false),
   };
   let data = null;
 
@@ -100,7 +100,9 @@
   }
 
   // ---------- presets (recommended scans) ----------
+  const FEATURED = (window.Kestrel.rules ? Kestrel.rules.scans : []).map((x) => ({ id: x.id, label: x.label, help: x.help, test: x.test, featured: true }));
   const PRESETS = [
+    ...FEATURED,
     { id: "aligned", label: "EMAs Aligned", help: "Price > 10 > 20 > 50 > 200 EMA", test: (r) => r.aligned },
     { id: "converge", label: "EMAs Converge", help: "10/20/50 EMAs within 2.5% of each other — a coiled spring", test: (r) => r.converge },
     { id: "rsima", label: "RSI > MA", help: "RSI above its 14-period average and above 50", test: (r) => r.rsiAboveMA && r.rsi > 50 },
@@ -256,7 +258,7 @@
   }
   function breadthColor(b) {
     const v = b.key === "ad" ? b.value + 50 : b.value;
-    return v >= 60 ? "var(--pos)" : v >= 40 ? "var(--accent)" : "var(--neg)";
+    return v >= 60 ? "var(--pos)" : v >= 40 ? "var(--amber)" : "var(--neg)";
   }
   function renderBreadth() {
     const el = $("#breadth");
@@ -281,9 +283,21 @@
   }
   function renderPresets() {
     const box = $("#presets");
-    box.innerHTML = `<span class="lbl">RECOMMENDED SCANS:</span>` + PRESETS.map((p) => `<button class="chip" data-preset="${p.id}" aria-pressed="${state.presets.includes(p.id)}" title="${esc(p.help)}">${esc(p.label)}</button>`).join("")
+    const cnt = (p) => data ? `<small>${data.rows.filter(p.test).length.toLocaleString("en-IN")}</small>` : "";
+    $("#feat").innerHTML = FEATURED.map((p) => `<button type="button" class="kchip" data-preset="${p.id}" aria-pressed="${state.presets.includes(p.id)}" title="${esc(p.help)}">${esc(p.label)} ${cnt(p)}</button>`).join("");
+    const act = state.presets.map((id) => PRESETS.find((x) => x.id === id)).filter(Boolean);
+    const sec = state.view === "sectors";
+    $("#presetHelp").hidden = sec || !act.length;
+    $("#presetHelp").innerHTML = act.map((p) => `<b>${esc(p.label)}:</b> ${esc(p.help)}`).join("<br>") + (act.length ? " Tap a stock for its chart and checklist." : "");
+    $("#scrTitle").textContent = sec ? "Sectors" : act.length === 1 ? act[0].label : act.length ? act.length + " scans combined" : "Screener";
+    $("#scrSub").textContent = sec ? "Where money is flowing: sectors ranked by strength and breadth. Tap a sector to see its stocks." : act.length ? "" : "Every " + (state.market === "US" ? "US" : "NSE") + " stock, scored on trend, momentum and strength. Start with a one-tap scan.";
+    $("#feat").hidden = sec;
+    if (act.some((p) => !p.featured)) $("#moreScans").open = true;
+    document.body.dataset.page = sec ? "sectors" : "screener";
+    $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === document.body.dataset.page));
+    box.innerHTML = PRESETS.filter((p) => !p.featured).map((p) => `<button class="chip" data-preset="${p.id}" aria-pressed="${state.presets.includes(p.id)}" title="${esc(p.help)}">${esc(p.label)}</button>`).join("")
       + `<span style="flex:1"></span><button class="chip" id="shareBtn" title="Copy a link to this exact screen">🔗 Share active filters</button>`;
-    const counts = $$("[data-preset]", box);
+    const counts = $$(".chip[data-preset]", box);
     if (data) counts.forEach((b) => { const p = PRESETS.find((x) => x.id === b.dataset.preset); b.insertAdjacentHTML("beforeend", ` <small class="cnt">${data.rows.filter(p.test).length}</small>`); });
   }
 
@@ -305,6 +319,11 @@
     const stickyStyle = (c) => c.sticky ? `style="--left:${lefts[c.k]}px;min-width:${c.w}px;max-width:${c.w}px"` : "";
     const head = `<thead><tr class="groups">${groupRow}</tr><tr class="cols">${cols.map((c) => `<th class="${thCls(c)}" ${stickyStyle(c)} ${c.sort ? `data-sort="${c.k}" tabindex="0" aria-sort="${state.sort.key === c.k ? (state.sort.dir > 0 ? "ascending" : "descending") : "none"}"` : ""} ${c.help ? `title="${esc(c.help)}"` : ""}>${c.sort ? `<span class="arrow">${state.sort.key === c.k ? (state.sort.dir > 0 ? "↑" : "↓") : "⇅"}</span>` : ""}${esc(val(c.label))}${c.sub ? `<span class="sub">${esc(val(c.sub))}</span>` : ""}</th>`).join("")}</tr></thead>`;
     const body = rows.slice(0, state.limit).map((r, i) => `<tr>${cols.map((c) => `<td class="${c.cls || ""} ${c.sticky ? "sticky" : ""} ${c.last ? "sticky-last" : ""}" ${stickyStyle(c)}>${c.render(r, i)}</td>`).join("")}</tr>`).join("");
+    const mob = matchMedia("(max-width: 760px)").matches;
+    document.body.classList.toggle("cards-on", mob && !state.tableOnPhone);
+    $("#viewTg").setAttribute("aria-pressed", String(!!state.tableOnPhone));
+    $("#viewTg").textContent = state.tableOnPhone ? "Cards" : "Table";
+    if (mob && !state.tableOnPhone) $("#scards").innerHTML = rows.slice(0, state.limit).map((r) => `<a href="?stock=${encodeURIComponent(r.ticker)}" data-open="${esc(r.ticker)}"><span class="t">${esc(r.ticker)}</span><span class="p">${cur()}${nf(r.price, 1)}</span><span class="m">${esc(r.sector)} · RS ${r.rs ?? "--"} · RSI ${r.rsi}${r.from52 == null ? "" : " · " + sgn(r.from52) + " from high"}</span><span class="c ${cls(r.chg)}">${sgn(r.chg)}</span></a>`).join("") || `<div class="empty">No stocks match these filters. Try removing a scan or widening a range.</div>`;
     $("#grid").innerHTML = head + `<tbody>${body || `<tr><td class="l" colspan="${cols.length}" style="height:80px;color:var(--muted)">No stocks match these filters. Try removing a scan or widening a range.</td></tr>`}</tbody>`;
     $("#metaLeft").innerHTML = `${asOfHtml()} · <b>${rows.length}</b> stocks match${data.source === "demo" ? ` <span class="demo-flag" title="No data/*.json found — showing synthetic values. Run pipeline/build_data.py.">DEMO DATA</span>` : ""}`;
     $("#metaRight").innerHTML = `Active sort: <b>${esc(val(COLS.find((c) => c.k === state.sort.key)?.label))} ${state.sort.dir > 0 ? "asc" : "desc"}</b>`;
@@ -503,6 +522,7 @@
     data = await D.load(state.market, state.tf);
     if (settings.since) await ensureCloses();
     renderIndices(); renderBreadth(); renderSectorsSelect(); render();
+    const kd = $("#kDate"); if (kd) { kd.hidden = false; kd.textContent = "Close of " + data.session.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + (data.provisional ? " · provisional" : ""); }
   }
 
   // ---------- URL hash (share) ----------
@@ -536,7 +556,7 @@
     $("#modal").hidden = false;
     setTimeout(() => (box.querySelector("[autofocus]") || box.querySelector("button, input, textarea"))?.focus(), 0);
   }
-  function closeModal() { destroyChart(); $("#modal").hidden = true; endTour(); }
+  function closeModal() { destroyChart(); $("#modal").hidden = true; endTour(); if (/[?&]stock=/.test(location.search)) try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* ignore */ } }
   const modalHead = (title, sub) => `<div class="modal-head"><div><h3 id="modalTitle">${title}</h3>${sub ? `<p>${sub}</p>` : ""}</div><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>`;
   function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 1800); }
   async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { prompt("Copy:", text); } }
@@ -603,6 +623,7 @@
         ${chartToolbar()}${drawBar()}
         <div class="chart-legend" id="chartLegend"></div>
         <div class="stock-chart" id="stockChart"></div>
+        ${checkHtml(r)}
         <div class="ai-bar"><button class="btn ai-btn" data-ai="${esc(r.ticker)}" aria-expanded="false" aria-controls="aiPanel"><span aria-hidden="true">✨</span> AI analysis</button><span class="caption">An educational read of this chart — not investment advice</span></div>
         <section class="ai-panel" id="aiPanel" hidden aria-live="polite"></section>
         <div class="stats">
@@ -612,7 +633,15 @@
         <h4 style="margin:16px 0 6px">Notes</h4><textarea class="note" id="noteText" placeholder="Your thesis, levels to watch, reasons to exit…">${esc(notes[r.ticker] || "")}</textarea>
       </div><div class="modal-foot"><span class="caption" style="margin-right:auto">Scroll to zoom · drag to pan · ← → for previous / next stock</span><a class="btn" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym)}" target="_blank" rel="noopener">TradingView ↗</a><button class="btn primary" data-save-note="${esc(r.ticker)}">Save note</button></div>`, "xl");
     $("#modalBox").dataset.ticker = r.ticker;
+    try { history.replaceState(null, "", location.pathname + "?" + (state.market === "US" ? "market=US&" : "") + "stock=" + encodeURIComponent(r.ticker) + location.hash); } catch (e) { /* ignore */ }
     drawChart(r);
+  }
+  function checkHtml(r) {
+    if (state.market !== "IN" || state.tf !== "daily" || !window.Kestrel.rules) return "";
+    const c = Kestrel.rules.checklist(r, data.session);
+    const v = c.kind === "pull" ? ["ok", "Fits the pullback rules"] : c.kind === "bo" ? ["ok", "Fits the breakout rules"] : c.n >= 5 ? ["mid", "Close, not a setup yet"] : ["no", "Not a setup"];
+    const tip = c.kind ? "It passes Kestrel's swing rules today. Still check the chart and plan your stop before buying." : c.n >= 5 ? `Passes ${c.n} of ${c.of}. Worth watching for a better entry.` : `Passes ${c.n} of ${c.of}. It needs a stronger trend first.`;
+    return `<section class="s-check" aria-label="Swing checklist"><div class="h"><b>Swing checklist</b><span class="v ${v[0]}">${v[1]}</span></div><p>${tip}</p><ul>${c.items.map((x) => `<li class="${x.warn ? "wn" : x.ok ? "ok" : "no"}"><i aria-hidden="true">${x.warn ? "!" : x.ok ? "✓" : "✕"}</i><span>${esc(x.t)}</span><small>${esc(x.v)}</small></li>`).join("")}</ul></section>`;
   }
   function openIndex(i) {
     const x = data.indices[i]; if (!x || !x.file) return;
@@ -827,9 +856,9 @@
 
   // ---------- tour ----------
   const TOUR = [
-    ["#breadth", "Read market participation", "Breadth tiles show how much of the market supports new setups. Click any tile to see its history."],
+    ["#feat", "Start from a one-tap scan", "Pullbacks, Breakouts and the other scans each show how many stocks pass today. Tap one, or several to combine them."],
     ["#toolbar", "Narrow the universe", "Switch market cap, sector, daily/weekly timeframe, or flip to the Sectors view to see rotation."],
-    ["#presets", "Start from a scan", "Recommended scans stack together. Combine them with custom ranges in the Filters panel."],
+    ["#healthBtn", "Read market participation", "Market Health shows breadth tiles: how much of the market supports new setups. Click any tile to see its history."],
     ["#tableWrap", "Sort and research", "Click any column header to sort. Click a ticker for its chart and notes; the coloured dots add it to a watchlist."],
     ["#eyeBtn", "Spot leaders fast", "Kestrel Eye plots your current screen on an RS map — leaders gaining strength sit top-right."],
   ];
@@ -906,6 +935,7 @@
       if (d.sector) { state.sector = [d.sector]; state.view = "stocks"; return render(); }
       if (d.pat) { const cur0 = state.filters.pats ? state.filters.pats.split(",") : [], i = cur0.indexOf(d.pat); i >= 0 ? cur0.splice(i, 1) : cur0.push(d.pat); state.filters.pats = cur0.join(","); t.setAttribute("aria-pressed", i < 0); return render(); }
       if (d.open) {
+        if (t.tagName === "A") e.preventDefault();
         if ($("#modal").hidden === false && !t.closest(".eye")) closeModal();
         if (t.closest("#suggest")) return openFromSearch(d.open);
         $("#suggest").hidden = true; return openStock(d.open);
@@ -963,10 +993,11 @@
       if (t.id === "copyBtn") { const rows = filtered(); return copy(rows.map((r) => state.market === "US" ? r.ticker : "NSE:" + r.ticker).join(","), `${rows.length} tickers copied (TradingView format)`); }
       if (t.id === "shareBtn") { writeHash(); return copy(location.href, "Link to this screen copied"); }
       if (t.id === "moreBtn") { state.limit += 100; return renderStocks(); }
-      if (t.id === "healthBtn") { state.health = !state.health; store.set("health", state.health); return renderBreadth(); }
+      if (t.id === "healthBtn") { state.health = !state.health; store.set("health2", state.health); return renderBreadth(); }
       if (t.id === "eyeBtn") return openEye();
       if (t.id === "themeBtn") { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; try { localStorage.setItem("kestrel-theme", n); } catch (er) { /* ignore */ } return; }
       if (t.id === "tourBtn") return showTour(0);
+      if (t.id === "viewTg") { state.tableOnPhone = !state.tableOnPhone; return render(); }
       if (t.id === "dataBtn") return openDataModal();
     });
     $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });

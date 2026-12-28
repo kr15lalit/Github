@@ -1,0 +1,80 @@
+/* Kestrel: the swing rules in one place, shared by Today, the Screener and the stock view.
+   Rule output only: no entry, stop or target levels are shown on the public site. */
+(function () {
+  "use strict";
+  var TURN_MIN = 10 * 1e7; // ₹10 Cr traded in the last session
+  var big = function (r) { return r.cap !== "MI"; };
+  var rules = {
+    pull: {
+      label: "Pullbacks",
+      help: "Strong stocks resting near support: Stage 2 uptrend (6+ of 7), RS 80+, at most 5% above the 20-day average, within 15% of the 52-week high, RSI 50–70, turnover ₹10 Cr+, no micro caps.",
+      test: function (r) { return big(r) && r.stage2 >= 6 && (r.rs || 0) >= 80 && r.turnover >= TURN_MIN && r.from20 <= 5 && r.from52 >= -15 && r.rsi >= 50 && r.rsi <= 70; }
+    },
+    bo: {
+      label: "Breakouts",
+      help: "Fresh breakouts that still hold: broke out of a base in the last 20 sessions on 1.5x+ volume, less than 5% above the breakout and not back below it, RS 70+, Stage 2 5+, turnover ₹10 Cr+.",
+      test: function (r) { return big(r) && !!r.bo && (r.rs || 0) >= 70 && r.stage2 >= 5 && r.turnover >= TURN_MIN && (r.bo.vol || 0) >= 1.5 && r.bo.gain >= -1 && r.bo.gain < 5; }
+    }
+  };
+  // The five featured scans (Today tiles and Screener chips).
+  var scans = [
+    { id: "pull", label: "Pullbacks", short: "Strong stocks resting at support", help: rules.pull.help, test: rules.pull.test },
+    { id: "bosetup", label: "Breakouts", short: "Fresh breakouts on big volume that still hold", help: rules.bo.help, test: rules.bo.test },
+    { id: "s2lead", label: "Stage 2 leaders", short: "Uptrends (6+ of 7) that beat 80% of stocks", help: "Stage 2 score 6 or 7 and RS rank 80 or more: confirmed uptrends that are also among the market's strongest stocks.", test: function (r) { return r.stage2 >= 6 && (r.rs || 0) >= 80; } },
+    { id: "near52", label: "Near 52-week high", short: "Within 5% of the yearly high", help: "Trading within 5% of the 52-week high. Leaders spend most of their time near their highs.", test: function (r) { return r.from52 != null && r.from52 >= -5; } },
+    { id: "volspike", label: "Volume spikes", short: "Up today on 2x normal volume", help: "Closed higher on at least twice its normal volume: big buyers may be stepping in. Check the chart for a breakout or news.", test: function (r) { return r.volSpike != null && r.volSpike >= 2 && r.chg > 0; } }
+  ];
+  function mood(breadth) {
+    var B = {}; (breadth || []).forEach(function (b) { B[b.key] = b; });
+    var e200 = B.e200 || { value: 50, delta: 0 }, e20 = B.e20 || { value: 50, delta: 0 };
+    if (e200.value >= 50 && e200.delta >= 0 && e20.delta >= 0) return "green";
+    if ((e200.value < 40 && e200.delta < 0) || (e200.value < 50 && e200.delta < 0 && e20.delta < 0)) return "red";
+    return "yellow";
+  }
+  function sectors(rows) {
+    var by = {};
+    rows.forEach(function (r) { (by[r.sector] = by[r.sector] || []).push(r); });
+    return Object.keys(by).map(function (name) {
+      var rs = by[name], n = rs.length, avg = function (f) { return rs.reduce(function (s, r) { return s + (f(r) || 0); }, 0) / n; };
+      var p20 = rs.filter(function (r) { return r.emas && r.emas[20]; }).length / n * 100;
+      var p200 = rs.filter(function (r) { return r.emas && r.emas[200]; }).length / n * 100;
+      var rsAvg = avg(function (r) { return r.rs; });
+      return { name: name, n: n, rsAvg: rsAvg, p20: p20, p200: p200, cmf: avg(function (r) { return r.cmf; }), score: rsAvg * 0.5 + p20 * 0.25 + p200 * 0.25 };
+    }).filter(function (s) { return s.n >= 3 && s.name; }).sort(function (a, b) { return b.score - a.score; });
+  }
+  // A sector counts as "strong" with the playbook's three rules.
+  function strongSet(secs) { return new Set(secs.filter(function (s) { return s.rsAvg > 60 && s.p20 > 60 && s.cmf > 0; }).slice(0, 5).map(function (s) { return s.name; })); }
+  function earnDays(r, session) { return r.nextEarn ? Math.round((r.nextEarn - session) / 864e5) : null; }
+  // Plain-language checklist for one stock (used on the stock view).
+  function checklist(r, session) {
+    var ed = earnDays(r, session);
+    var pct = function (v) { return v == null ? "--" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%"; };
+    var c = [
+      { t: "Uptrend (Stage 2)", v: r.stage2 + " of 7 checks", ok: r.stage2 >= 6 },
+      { t: "Stronger than most stocks", v: "RS " + (r.rs == null ? "--" : r.rs), ok: (r.rs || 0) >= 80 },
+      { t: "Above the 200-day average", v: r.emas && r.emas[200] ? "Yes" : "No", ok: !!(r.emas && r.emas[200]) },
+      { t: "Near the 20-day average", v: pct(r.from20), ok: r.from20 != null && r.from20 >= -3 && r.from20 <= 5 },
+      { t: "Close to its 52-week high", v: pct(r.from52), ok: r.from52 >= -15 },
+      { t: "Healthy momentum (RSI 50–70)", v: "RSI " + r.rsi, ok: r.rsi >= 50 && r.rsi <= 70 },
+      { t: ed != null && ed >= 0 && ed <= 14 ? "Results coming soon" : "No results in the next 2 weeks", v: r.nextEarn ? r.nextEarn.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "--", ok: !(ed != null && ed >= 0 && ed <= 14), warn: ed != null && ed >= 0 && ed <= 14 }
+    ];
+    var n = c.filter(function (x) { return x.ok; }).length;
+    var kind = rules.pull.test(r) ? "pull" : rules.bo.test(r) ? "bo" : null;
+    return { items: c, n: n, of: c.length, kind: kind };
+  }
+  // Score a candidate on the 9 checks Today uses to sort setups.
+  function score(r, kind, m, strong, session) {
+    var h = r.rsHist || [], ed = earnDays(r, session);
+    var checks = [
+      m === "green", strong.has(r.sector), r.stage2 >= 6,
+      (r.rs || 0) >= 80 && h[3] != null && h[0] != null && h[3] >= h[0],
+      r.from52 >= -15, r.from20 >= 0 && r.from20 <= 5,
+      r.rsi >= 50 && r.rsi <= 65 && r.rsiAboveMA,
+      kind === "bo" ? (r.bo && r.bo.vol || 0) >= 1.5 : (r.volSpike == null || r.volSpike <= 1.3),
+      ed == null || ed < 0 || ed > 14
+    ];
+    return checks.filter(Boolean).length;
+  }
+  window.Kestrel = window.Kestrel || {};
+  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, mood: mood, sectors: sectors, strongSet: strongSet, checklist: checklist, score: score, earnDays: earnDays };
+})();
