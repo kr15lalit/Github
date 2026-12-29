@@ -389,7 +389,7 @@
     return data.provisional ? ` <span class="demo-flag" title="Yahoo hasn't published the official daily bar for ${esc(data.provisional.date)} yet, so it was built from hourly data. Closes may differ slightly from the official close and volume is incomplete. It is replaced automatically on the next refresh.">PROVISIONAL</span>` : "";
   }
   // ---------- sector dashboards: money flow, CMF heatmap, RS leadership ----------
-  const SEC_TABS = [["table", "Rotation table"], ["rrg", "Rotation chart"], ["idx", "Sectoral indices"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
+  const SEC_TABS = [["table", "Rotation table"], ["rrg", "Rotation chart"], ["idx", "Sector scorecard"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
   // ---------- sectoral indices (data/IN-sectoridx.json) ----------
   let secIdx = null, secIdxSort = { k: "chg22", dir: -1 };
   const loadSecIdx = () => secIdx || (secIdx = fetch(`data/${state.market}-sectoridx.json`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.json(); }).catch((e) => { secIdx = null; throw e; }));
@@ -400,14 +400,68 @@
     ["rel20", "vs market", "c", "Change in the index relative to the benchmark (Nifty 500) over 20 sessions; the line shows the last 60"], ["rsi", "RSI", "c"], ["emas", "EMAs", "c", "Price above the 10/20/50/200-day EMAs: green above, red below"],
     ["from20", "% from 20 EMA"], ["from52", "From 52W high"], ["stage2", "Stage 2", "c"], ["trend", "Trend", "c"],
   ];
+  // Sector scorecard (NSE data): trend vs the Nifty 500 over 3M and 1Y, weekly rotation, valuation.
+  const TREND = {
+    Strong: ["pos", "Beat the Nifty 500 over both 3 months and 1 year."],
+    Rising: ["impr", "Beat the Nifty 500 over 3 months, not yet over 1 year: new strength."],
+    Fading: ["amber", "Beat the Nifty 500 over 1 year, but not the last 3 months: strength fading."],
+    Weak: ["neg", "Trailed the Nifty 500 over both 3 months and 1 year."],
+  };
+  const PERIODS = ["1D", "1W", "1M", "3M", "6M", "1Y"];
+  const sc = { per: "3M", kind: "sector", mode: "gap", view: "perf", trend: "all" };
+  const trendPill = (t) => t ? `<span class="pill ${TREND[t][0]}" title="${esc(TREND[t][1])}">${t}</span>` : `<span class="caption" title="Less than a year of history">New</span>`;
+  const quadPill = (x) => { const p = x.rrg && x.rrg[x.rrg.length - 1]; if (!p) return "--"; const q = QUAD[quadOf(p)]; return `<span class="pill ${q[1]} soft" title="${esc(q[2])}">${q[0]}</span>`; };
+  const fx = (v, d = 2) => v == null ? "--" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+  const pp = (v, d = 1) => v == null ? "--" : `<span class="${cls(v)}">${fx(v, d)}</span>`;
+  const monYr = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+  const peCell = (x) => x.pe == null ? "--" : `${nf(x.pe, 1)}${x.peDev == null ? "" : ` <small class="${x.peDev > 20 ? "warnc" : x.peDev < -20 ? "pos" : "faint"}" title="P/E vs its median of ${nf(x.peMed, 1)} over ${x.peN} sessions">${x.peDev >= 0 ? "+" : ""}${nf(x.peDev, 0)}%</small>`}`;
+  const sName = (x) => x.short || x.name.replace(/^Nifty (India )?/, "");
+  function scoreHtml(j) {
+    if (!j.bench || !j.rows[0] || !j.rows[0].gap) return secIdxTech(j);
+    const all = j.rows.filter((x) => sc.kind === "all" || x.kind === sc.kind);
+    const changed = all.filter((x) => x.trend && x.trendPrev && x.trend !== x.trendPrev);
+    let rows = sc.trend === "all" ? all : sc.trend === "changed" ? changed : all.filter((x) => x.trend === sc.trend);
+    const v = (x, k = sc.per) => sc.mode === "gap" ? x.gap[k] : x.ret[k];
+    const key = (x, k) => k === "name" ? sName(x) : k === "trend" ? ["Weak", "Fading", "Rising", "Strong"].indexOf(x.trend) : k === "pe" ? x.peDev : k === "per" ? v(x) : k.startsWith("g") ? x.gap[k.slice(1)] : null;
+    const sk = secIdxSort.k in { name: 1, trend: 1, pe: 1, per: 1, g1M: 1, g3M: 1, g1Y: 1 } ? secIdxSort : { k: "per", dir: -1 };
+    rows = [...rows].sort((a, b) => sk.k === "name" ? sName(a).localeCompare(sName(b)) * sk.dir : ((key(a, sk.k) ?? -1e9) - (key(b, sk.k) ?? -1e9)) * sk.dir);
+    const withP = all.filter((x) => v(x) != null), beat = withP.filter((x) => x.gap[sc.per] > 0).length;
+    const top = [...withP].sort((a, b) => v(b) - v(a))[0], low = [...withP].sort((a, b) => v(a) - v(b))[0];
+    const max = Math.max(1, ...rows.map((x) => Math.abs(v(x) ?? 0)));
+    const bar = (val) => val == null ? "--" : `<span class="sbar"><span class="sbar-t"><i class="${val >= 0 ? "p" : "n"}" style="${val >= 0 ? "left:50%" : `right:50%`};width:${(Math.abs(val) / max * 50).toFixed(1)}%"></i></span><b class="${cls(val)}">${fx(val, 2)}</b></span>`;
+    const cnt = (t) => all.filter((x) => x.trend === t).length;
+    const seg = (name, opts, cur) => `<div class="seg sm" role="group">${opts.map(([k, l]) => `<button type="button" data-sc-${name}="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</div>`;
+    const th = (k, l, c = "", help = "") => `<th class="${c} sortable ${sk.k === k ? "sorted" : ""}" data-sidx-sort="${k}" tabindex="0" ${help ? `title="${esc(help)}"` : ""} aria-sort="${sk.k === k ? (sk.dir > 0 ? "ascending" : "descending") : "none"}">${l}</th>`;
+    const br = j.bench.ret;
+    return `<div class="sc-kpis">
+        <div class="sc-kpi dark"><small>Nifty 500</small><b>${nf(j.bench.price, 0)}</b><span>${sc.per} ${fx(br[sc.per], 2)}% · P/E ${nf(j.bench.pe, 1)}</span></div>
+        <div class="sc-kpi"><small>Top over ${sc.per}</small><b>${top ? esc(sName(top)) : "--"}</b><span>${top ? `${fx(top.ret[sc.per], 2)}% return` : ""}</span></div>
+        <div class="sc-kpi"><small>Beating the market</small><b>${beat} / ${withP.length}</b><span>over ${sc.per}</span></div>
+        <div class="sc-kpi"><small>Weakest over ${sc.per}</small><b>${low ? esc(sName(low)) : "--"}</b><span>${low ? `${fx(low.ret[sc.per], 2)}% return` : ""}</span></div>
+      </div>
+      <div class="sc-ctl">${seg("kind", [["sector", "Sectors"], ["theme", "Themes"], ["all", "All"]], sc.kind)}${seg("per", PERIODS.map((p) => [p, p]), sc.per)}${seg("mode", [["gap", "vs Nifty 500"], ["ret", "Returns"]], sc.mode)}</div>
+      <div class="sc-chips" role="group" aria-label="Filter by trend">
+        <button type="button" class="chip" data-sc-trend="all" aria-pressed="${sc.trend === "all"}">All <small>${all.length}</small></button>
+        ${Object.keys(TREND).map((t) => `<button type="button" class="chip tr-${TREND[t][0]}" data-sc-trend="${t}" aria-pressed="${sc.trend === t}" title="${esc(TREND[t][1])}">${t} <small>${cnt(t)}</small></button>`).join("")}
+        <button type="button" class="chip" data-sc-trend="changed" aria-pressed="${sc.trend === "changed"}" title="Trend different from ${esc(j.prevAsOf ? shortD(j.prevAsOf) : "a month ago")}">Changed <small>${changed.length}</small></button>
+      </div>
+      ${changed.length && sc.trend !== "changed" ? `<div class="sc-changed"><b>Changed since ${esc(shortD(j.prevAsOf))}</b>${changed.map((x) => `<button type="button" class="sc-mv" data-sidx="${esc(x.symbol)}">${esc(sName(x))} ${trendPill(x.trendPrev)}<span class="arr">→</span>${trendPill(x.trend)}</button>`).join("")}</div>` : ""}
+      <div class="table-wrap"><table class="grid sidx sc-t"><thead><tr class="cols">${th("name", "Index", "l sticky")}${th("trend", "Trend", "c", "3-month and 1-year return vs the Nifty 500")}<th class="c" title="Weekly rotation from the Rotation chart">Rotation</th>${th("per", `${sc.per} ${sc.mode === "gap" ? "vs Nifty 500 (pp)" : "return (%)"}`, "c")}${th("g1M", "1M", "", "Lead over the Nifty 500, percentage points")}${th("g3M", "3M", "", "Lead over the Nifty 500, percentage points")}${th("g1Y", "1Y", "", "Lead over the Nifty 500, percentage points")}${th("pe", "P/E · vs usual", "", "Today's P/E, and how far it is from its own median over the last 2 years")}</tr></thead>
+      <tbody>${rows.map((x) => `<tr><td class="l sticky"><button class="tk" data-sidx="${esc(x.symbol)}">${esc(sName(x))}</button></td><td class="c">${trendPill(x.trend)}</td><td class="c">${quadPill(x)}</td><td class="c">${bar(v(x))}</td><td>${pp(x.gap["1M"])}</td><td>${pp(x.gap["3M"])}</td><td>${pp(x.gap["1Y"])}</td><td>${peCell(x)}</td></tr>`).join("") || `<tr><td colspan="8" class="caption" style="padding:16px">No indices in this group.</td></tr>`}</tbody></table></div>
+      <div class="sc-foot">${seg("view", [["perf", "Performance"], ["tech", "Technicals"]], sc.view)}<span class="caption">NSE closing data, ${esc(shortD(j.asOf))}. pp = percentage points ahead of the Nifty 500. Tap a sector for its card and chart. Indices under a year old show “New”.</span></div>`;
+  }
   function secIdxHtml(j) {
+    if (sc.view === "perf" && j.bench) return scoreHtml(j);
+    return secIdxTech(j) + (j.bench ? `<div class="sc-foot"><div class="seg sm" role="group"><button type="button" data-sc-view="perf" aria-pressed="false">Performance</button><button type="button" data-sc-view="tech" aria-pressed="true">Technicals</button></div></div>` : "");
+  }
+  function secIdxTech(j) {
     const val_ = (x, k) => k === "rel20" ? (x.rel ? x.rel["20"] : null) : k === "trend" ? x.stage2 : k === "emas" ? Object.values(x.emas).filter(Boolean).length : x[k];
     const rows = [...j.rows].sort((a, b) => { const k = secIdxSort.k; if (k === "name") return a.name.localeCompare(b.name) * secIdxSort.dir; return ((val_(a, k) ?? -1e9) - (val_(b, k) ?? -1e9)) * secIdxSort.dir; });
     const lead = rows.filter((x) => x.rel && x.rel["20"] > 0).length;
     const dates = [...new Set(j.rows.map((x) => x.date))].sort();
     const cell = (x, k) => {
       switch (k) {
-        case "name": return `<button class="tk" data-sidx="${esc(x.symbol)}" title="Open the ${esc(x.name)} chart">${esc(x.name)}</button>`;
+        case "name": return `<button class="tk" data-sidx="${esc(x.symbol)}" title="Open the ${esc(x.name)} chart">${esc(x.short || x.name)}</button>`;
         case "price": return nf(x.price, 0);
         case "chg": return pill(x.chg);
         case "rel20": return x.rel ? `<span class="rel"><span class="${cls(x.rel["20"])}">${sgn(x.rel["20"])}</span>${relSpark(x.relHist)}</span>` : "--";
@@ -418,7 +472,7 @@
         default: return `<span class="${cls(x[k])}">${sgn(x[k])}</span>`;
       }
     };
-    return `<div class="sec-help"><b>Nifty's sector indices, read like stocks.</b> ${lead} of ${rows.length} are beating the Nifty 50 over the last month. Tap an index for its chart, or a header to sort.${dates.length ? ` <span class="caption">Index prices from Yahoo Finance, to ${esc(shortD(dates[dates.length - 1]))}; they can run a day behind stock prices.</span>` : ""}</div>
+    return `<div class="sec-help"><b>Nifty's sector indices, read like stocks.</b> ${lead} of ${rows.length} are beating the ${esc(j.benchmark || "Nifty 50")} over the last month. Tap an index for its chart, or a header to sort.${dates.length ? ` <span class="caption">Index prices from ${j.source === "NSE" ? "NSE" : "Yahoo Finance"}, to ${esc(shortD(dates[dates.length - 1]))}.</span>` : ""}</div>
       <div class="table-wrap"><table class="grid sidx"><thead><tr class="cols">${IDX_COLS.map(([k, l, c, help]) => `<th class="${c || ""} sortable ${secIdxSort.k === k ? "sorted" : ""}" data-sidx-sort="${k}" tabindex="0" ${help ? `title="${esc(help)}"` : ""} aria-sort="${secIdxSort.k === k ? (secIdxSort.dir > 0 ? "ascending" : "descending") : "none"}">${l}</th>`).join("")}</tr></thead>
       <tbody>${rows.map((x) => `<tr>${IDX_COLS.map(([k, , c]) => `<td class="${c || ""}">${cell(x, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
@@ -436,9 +490,10 @@
     impr: ["Improving", "impr", "Behind the market but turning up: where new leaders often appear first."],
   };
   const quadOf = (p) => p[0] >= 100 ? (p[1] >= 100 ? "lead" : "weak") : (p[1] >= 100 ? "impr" : "lag");
-  let rrgOnly = null;
+  let rrgOnly = null, rrgKind = "sector";
   function rrgHtml(j) {
-    const rows = j.rows.filter((x) => x.rrg && x.rrg.length >= 2);
+    const kinds = j.rows.some((x) => x.kind);
+    const rows = j.rows.filter((x) => x.rrg && x.rrg.length >= 2 && (!kinds || rrgKind === "all" || x.kind === rrgKind));
     if (!rows.length) return `<p class="caption" style="padding:16px">The rotation chart appears after the next evening data update.</p>`;
     const TAIL = rrgOnly ? 8 : 5;                       // shorter tails keep the full chart readable
     const shown = rows.filter((x) => !rrgOnly || rrgOnly === x.symbol).map((x) => ({...x, rrg: x.rrg.slice(-TAIL)}));
@@ -449,7 +504,7 @@
     const hue = (i) => `hsl(${Math.round(i * 360 / rows.length * 7 % 360)} 62% 45%)`;
     const tails = shown.map((x) => {
       const i = rows.findIndex((y) => y.symbol === x.symbol), col = hue(i), pts = x.rrg.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`), last = x.rrg[x.rrg.length - 1];
-      const nm = x.name.replace(/^Nifty (India )?/, "");
+      const nm = sName(x);
       return `<g class="rrg-s" data-rrg="${esc(x.symbol)}" style="--c:${col}"><polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-opacity=".75"/>
         ${x.rrg.slice(0, -1).map((p) => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.2" fill="${col}" fill-opacity=".55"/>`).join("")}
         <circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="6" fill="${col}" stroke="var(--surface)" stroke-width="1.5"><title>${esc(x.name)}: ${QUAD[quadOf(last)][0]}</title></circle>
@@ -470,10 +525,13 @@
       // Weeks in the current quadrant, counted back along the tail.
       const wk = (x) => { let n = 0; for (let i = x.rrg.length - 1; i >= 0 && quadOf(x.rrg[i]) === q; i--) n++; return n; };
       return `<div class="rrg-q"><h4><span class="pill ${QUAD[q][1]}">${QUAD[q][0]}</span> <small>${esc(QUAD[q][2])}</small></h4>
-        <div class="rrg-chips">${xs.length ? xs.map((x) => { const n = wk(x); return `<button type="button" class="chip" data-rrg="${esc(x.symbol)}" aria-pressed="${rrgOnly === x.symbol}">${esc(x.name.replace(/^Nifty (India )?/, ""))} <small>${n >= x.rrg.length ? n + "+ wk" : n === 1 ? "new this week" : n + " wk"}</small></button>`; }).join("") : '<span class="caption">None</span>'}</div></div>`;
+        <div class="rrg-chips">${xs.length ? xs.map((x) => { const n = wk(x); return `<button type="button" class="chip" data-rrg="${esc(x.symbol)}" aria-pressed="${rrgOnly === x.symbol}">${esc(sName(x))} <small>${n >= x.rrg.length ? n + "+ wk" : n === 1 ? "new this week" : n + " wk"}</small></button>`; }).join("") : '<span class="caption">None</span>'}</div></div>`;
     }).join("");
-    return `<div class="sec-help"><b>Where money is rotating.</b> Each dot is an NSE sector index; its tail shows the last 5 weeks (tap one to see 8). Right = stronger than the ${esc(j.benchmark || "market")}, up = that strength is growing. Sectors usually move clockwise: Improving → Leading → Weakening → Lagging. Tap a sector to show only its path; tap again to show all. <span class="caption">End-of-day data, updated each evening.</span></div>
-      <div class="rrg-wrap">${svg}</div><div class="rrg-list">${groups}</div>
+    const moved = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) !== quadOf(x.rrg[x.rrg.length - 2]));
+    const kindSeg = kinds ? `<div class="sc-ctl"><div class="seg sm" role="group" aria-label="Which indices">${[["sector", "Sectors"], ["theme", "Themes"], ["all", "All"]].map(([k, l]) => `<button type="button" data-rrg-kind="${k}" aria-pressed="${rrgKind === k}">${l}</button>`).join("")}</div></div>` : "";
+    const movedHtml = moved.length ? `<div class="sc-changed"><b>Moved this week</b>${moved.map((x) => { const a = QUAD[quadOf(x.rrg[x.rrg.length - 2])], b = QUAD[quadOf(x.rrg[x.rrg.length - 1])]; return `<button type="button" class="sc-mv" data-rrg="${esc(x.symbol)}">${esc(sName(x))} <span class="pill ${a[1]} soft">${a[0]}</span><span class="arr">→</span><span class="pill ${b[1]} soft">${b[0]}</span></button>`; }).join("")}</div>` : "";
+    return kindSeg + `<div class="sec-help"><b>Where money is rotating.</b> Each dot is an NSE sector index; its tail shows the last 5 weeks (tap one to see 8). Right = stronger than the ${esc(j.benchmark || "market")}, up = that strength is growing. Sectors usually move clockwise: Improving → Leading → Weakening → Lagging. Tap a sector to show only its path; tap again to show all. <span class="caption">End-of-day data, updated each evening.</span></div>
+      <div class="rrg-wrap">${svg}</div>${movedHtml}<div class="rrg-list">${groups}</div>
       ${rrgOnly ? `<p class="caption"><button type="button" class="linkbtn" data-sidx="${esc(rrgOnly)}">Open the ${esc((rows.find((x) => x.symbol === rrgOnly) || {}).name || "")} chart</button></p>` : ""}`;
   }
   async function renderRrg(box) {
@@ -482,9 +540,23 @@
     try { const j = await loadSecIdx(); if (state.secTab === "rrg") box.innerHTML = rrgHtml(j); }
     catch (e) { box.innerHTML = `<p class="caption" style="padding:16px">Sector index data isn't available yet.</p>`; }
   }
+  function secCard(x, j) {
+    const max = Math.max(5, ...PERIODS.map((k) => Math.abs(x.gap[k] ?? 0)));
+    const nm = sName(x), g3 = x.gap["3M"], g1 = x.gap["1Y"];
+    const say = (g, p) => g == null ? "" : `${g >= 0 ? "beat" : "trailed"} the Nifty 500 by ${nf(Math.abs(g), 2)} points over ${p}`;
+    const lines = [say(g3, "3 months"), say(g1, "1 year")].filter(Boolean);
+    const q = x.rrg && x.rrg.length ? QUAD[quadOf(x.rrg[x.rrg.length - 1])] : null;
+    return `<div class="sec-card">
+      <div class="sec-card-h">${trendPill(x.trend)}${q ? `<span class="pill ${q[1]} soft">${q[0]} this week</span>` : ""}${x.trendPrev && x.trendPrev !== x.trend ? `<span class="caption">was ${x.trendPrev} on ${esc(shortD(j.prevAsOf))}</span>` : ""}</div>
+      ${lines.length ? `<p>${esc(nm)} ${lines.join(", and ")}.${q ? ` On the weekly rotation it is <b>${q[0]}</b>: ${esc(q[2].charAt(0).toLowerCase() + q[2].slice(1))}` : ""}</p>` : ""}
+      <div class="sec-card-g"><div class="sec-bars"><b>Lead over the Nifty 500 (pp)</b>${PERIODS.map((k) => { const g = x.gap[k]; return `<div class="sb-row"><span>${k}</span><span class="sbar-t"><i class="${g >= 0 ? "p" : "n"}" style="${g >= 0 ? "left:50%" : "right:50%"};width:${g == null ? 0 : (Math.abs(g) / max * 50).toFixed(1)}%"></i></span><b class="${cls(g)}">${g == null ? "--" : fx(g, 2)}</b></div>`; }).join("")}</div>
+      <div class="sec-val"><div><small>P/E</small><b>${x.pe == null ? "--" : nf(x.pe, 1)}</b></div><div><small>P/B</small><b>${x.pb == null ? "--" : nf(x.pb, 2)}</b></div><div><small>Div. yield</small><b>${x.dy == null ? "--" : nf(x.dy, 2) + "%"}</b></div>
+      ${x.peDev != null ? `<p class="caption">P/E is <b class="${x.peDev > 20 ? "warnc" : x.peDev < -20 ? "pos" : ""}">${nf(Math.abs(x.peDev), 0)}% ${x.peDev >= 0 ? "above" : "below"}</b> its usual level (median ${nf(x.peMed, 1)} over ${x.peN} sessions since ${esc(monYr(x.peFrom))}). Compare a sector with its own history, not with other sectors.</p>` : ""}</div></div>
+    </div>`;
+  }
   async function openSecIdx(sym) {
     const j = await loadSecIdx(); const x = j.rows.find((r) => r.symbol === sym); if (!x) return;
-    openIndex(-1, { name: x.name, symbol: x.symbol, file: x.file, value: x.price, chg: x.chg, sub: "Sectoral index · " + x.symbol });
+    openIndex(-1, { name: x.name, symbol: x.symbol, file: x.file, value: x.price, chg: x.chg, sub: x.gap ? `${x.kind === "theme" ? "Theme" : "Sector"} index · NSE close ${shortD(x.date)}` : "Sectoral index · " + x.symbol, extra: x.gap ? secCard(x, j) : "" });
   }
   const secFlowCache = {};
   function loadSecFlows() {
@@ -870,7 +942,7 @@
     chartTf = state.tf;
     destroyChart();
     openModal(`<div class="modal-head"><div><h3 id="modalTitle">${esc(x.name)} <span style="font-weight:800;margin-left:8px">${nf(x.value, 2)}</span> ${pill(x.chg)}</h3><p>${esc(x.sub || "Benchmark index · " + x.symbol)}</p></div><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
-      <div class="modal-body">${chartToolbar()}${drawBar()}<div class="chart-legend" id="chartLegend"></div><div class="stock-chart" id="stockChart"></div></div>
+      <div class="modal-body">${x.extra || ""}${chartToolbar()}${drawBar()}<div class="chart-legend" id="chartLegend"></div><div class="stock-chart" id="stockChart"></div></div>
       <div class="modal-foot"><span class="caption" style="margin-right:auto">Scroll to zoom · drag to pan</span><button class="btn" data-close>Close</button></div>`, "xl");
     $("#modalBox").dataset.ticker = x.symbol;
     drawChart(indexRow);
@@ -1164,6 +1236,8 @@
       if (d.index != null) return openIndex(+d.index);
       if (d.sidx) return openSecIdx(d.sidx);
       if (d.mf) { openStock(d.mf); setTimeout(() => $("#mfSec")?.scrollIntoView({ block: "start" }), 900); return; }
+      if (d.scKind || d.scPer || d.scMode || d.scView || d.scTrend) { for (const k of ["Kind", "Per", "Mode", "View", "Trend"]) if (d["sc" + k]) sc[k.toLowerCase()] = d["sc" + k]; if (d.scKind) sc.trend = "all"; return renderSecExtra(); }
+      if (d.rrgKind) { rrgKind = d.rrgKind; rrgOnly = null; return renderSecExtra(); }
       if (d.rrg) { rrgOnly = rrgOnly === d.rrg ? null : d.rrg; return renderSecExtra(); }
       if (d.sidxSort) { const k = d.sidxSort; secIdxSort = secIdxSort.k === k ? { k, dir: -secIdxSort.dir } : { k, dir: k === "name" ? 1 : -1 }; return renderSecExtra(); }
       if (d.stab) { state.secTab = d.stab; return render(); }
