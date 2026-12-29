@@ -200,7 +200,7 @@ def ipo_log(prev_log, ipo, now):
     for i in ipo.get("issues", []):
         if i.get("mid") is not None:
             log[i["symbol"]] = {k: i.get(k) for k in ("symbol", "company", "sme", "end", "listing", "price", "mid", "lo",
-                                                      "hi", "verdict")} | {"at": now.isoformat(timespec="minutes")}
+                                                      "hi", "gmp", "verdict")} | {"at": now.isoformat(timespec="minutes")}
     cut = str((now - pd.Timedelta(days=400)).date())
     return {k: v for k, v in log.items() if (v.get("end") or "9999") >= cut}
 
