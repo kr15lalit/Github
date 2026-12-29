@@ -76,6 +76,10 @@ def section(cards: list, hist_path=M.HIST, now: pd.Timestamp | None = None) -> d
                     "listing": c.get("listing"), "price": price, "lot": c.get("lot"), "minAmt": c.get("minAmt"),
                     "x": x, "mid": e["mid"], "lo": e["lo"], "hi": e["hi"], "reg": e["reg"],
                     "estPrice": round(price * (1 + e["mid"] / 100), 1) if price else None,
+                    # Our GMP: expected listing premium in rupees per share, the way grey-market quotes are given.
+                    "gmp": round(price * e["mid"] / 100, 1) if price else None,
+                    "gmpLo": round(price * e["lo"] / 100, 1) if price else None,
+                    "gmpHi": round(price * e["hi"] / 100, 1) if price else None,
                     "perLot": round((c.get("lot") or 0) * price * e["mid"] / 100) if price else None,
                     "mood": round(mood, 1), "odds": odds, "verdict": v, "why": why, "lastDay": last, "final": final,
                     "similar": {k: e["similar"][k] for k in ("median", "q1", "q3", "neg", "n")},
