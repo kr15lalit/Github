@@ -33,6 +33,10 @@ jobs:
           pip install -q pandas numpy requests
           cd kestrel/pipeline
           if python ipo_build.py; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::warning::IPO data not refreshed (NSE unreachable?)"; fi
+          # Evening run: re-test the estimate on all listings so far and re-tune its settings (archive/ipo/backtest.json).
+          if [ "$(TZ=Asia/Kolkata date +%H)" -ge 19 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python ipo_model.py || echo "::warning::IPO model re-test failed; keeping the previous settings"
+          fi
       - name: Commit
         id: commit
         if: steps.build.outputs.ok == 'true'
