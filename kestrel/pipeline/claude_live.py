@@ -861,7 +861,12 @@ def main():
             writes.append(("set", "iv", today, {"date": today, "at": now.strftime("%H:%M"), "iv": ivs}))
     Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     doc_id = now.strftime("%Y-%m-%d_%H%M")
-    old_snaps = [d for d in load_docs(a.snaps) if d != doc_id]
+    # Keep the last snapshot of every earlier day as history (nothing is lost); within today only the newest stays.
+    prev = sorted(d for d in load_docs(a.snaps) if d != doc_id)
+    day_last = {}
+    for d in prev:
+        day_last[d[:10]] = d
+    old_snaps = [d for d in prev if d[:10] == doc_id[:10] or day_last[d[:10]] != d]
     writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + writes + [("delete", "snaps", d, None) for d in old_snaps]
     versions = {f"open/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.open and src == str(a.open)}
     files = write_batches(a.writes, writes, versions) if a.writes else []
