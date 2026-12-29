@@ -699,10 +699,10 @@ def main():
     if not trading and not a.force:
         print(f"SKIP: {now:%a %d %b} is not a trading day after the last session ({session})")
         return
-    if trading and now.time() < dtime(9, 30) and not a.force:
+    if trading and now.time() < dtime(9, 17) and not a.force:
         print("SKIP: market not open yet")
         return
-    in_hours = trading and dtime(9, 30) <= now.time()
+    in_hours = trading and dtime(9, 17) <= now.time()
 
     rows = daily["rows"]
     by_t = {r["ticker"]: r for r in rows}
