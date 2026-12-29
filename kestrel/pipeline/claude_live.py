@@ -152,10 +152,12 @@ def sector_pulse(sidx, data, now):
                                           else "Improving" if p[1] >= 100 else "Lagging")
     rows = []
     for r in sidx["rows"]:
-        t = today(r["symbol"])
+        if r.get("kind") == "theme" or not _yf(r):
+            continue            # intraday pulse covers the broad sectors; themes overlap them heavily
+        t = today(_yf(r))
         if not t:
             continue
-        rows.append({"name": r["name"], "symbol": r["symbol"], "last": round(t["last"], 2), "chg": round(t["chg"], 2),
+        rows.append({"name": r.get("short") or r["name"], "symbol": r["symbol"], "trend": r.get("trend"), "last": round(t["last"], 2), "chg": round(t["chg"], 2),
                      "rel": round(t["chg"] - bench["chg"], 2), "hour": round(t["hour"], 2), "pos": round(t["pos"], 2),
                      "quad": quad((r.get("rrg") or [None])[-1])})
     if not rows:
@@ -166,6 +168,13 @@ def sector_pulse(sidx, data, now):
 
 
 RRG_BENCH = "^CRSLDX"
+
+
+def _yf(r):
+    """Yahoo symbol for a sector-index row (NSE-sourced rows carry it in 'yf'; theme-only ones have none)."""
+    if "yf" in r:
+        return r["yf"]
+    return None if str(r.get("symbol", "")).startswith("IDX:") else r.get("symbol")
 
 
 # ------------------------------------------------------------------------- per-stock stats
@@ -799,7 +808,7 @@ def main():
         if in_hours:
             try:
                 sidx = src.json("data/IN-sectoridx.json")
-                syms = sorted(set(syms) | {r["symbol"] for r in sidx.get("rows", [])} | {RRG_BENCH})
+                syms = sorted(set(syms) | {y for y in map(_yf, sidx.get("rows", [])) if y} | {RRG_BENCH})
             except Exception:
                 sidx = None
         data = intraday.fetch_15m(syms)

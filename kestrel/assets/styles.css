@@ -1244,3 +1244,41 @@ button.ff-card { cursor: pointer; } button.ff-card:hover { border-color: var(--b
 .rrg-chips { display: flex; flex-wrap: wrap; gap: 6px; } .rrg-chips small { opacity: .75; }
 .rrg-q .pill.impr { background: var(--brand-soft); color: var(--brand); }
 @media (max-width: 760px) { .rrg-list { grid-template-columns: 1fr; } .rrg { font-size: 13px; } }
+/* Sector scorecard (NSE index data) */
+.sc-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.sc-kpi { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sc-kpi small { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.sc-kpi b { font-size: 20px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-kpi span { font-size: 12.5px; color: var(--muted); }
+.sc-kpi.dark { background: #13283a; border-color: #13283a; } .sc-kpi.dark small, .sc-kpi.dark span { color: #9fc3d8; } .sc-kpi.dark b { color: #fff; }
+.sc-ctl { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.seg.sm button { height: 26px; padding: 0 9px; font-size: 12.5px; }
+.sc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; } .sc-chips small { opacity: .7; }
+.sc-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 12px; margin: 0 0 12px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.sc-changed > b { margin-right: 4px; }
+.sc-mv { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 3px 8px 3px 10px; font-size: 12.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+.sc-mv:hover { border-color: var(--brand); } .sc-mv .arr { color: var(--muted); } .sc-mv .pill { font-size: 11px; padding: 1px 7px; }
+.pill.impr { background: var(--brand-soft); color: var(--brand); } .pill.soft { font-weight: 600; }
+.pill.amber { background: #fdf0d2; color: #8a5a00; } :root[data-theme="dark"] .pill.amber { background: #3a2c0c; color: #f2c25b; }
+.warnc { color: #b26a00; } :root[data-theme="dark"] .warnc { color: #f2b54b; } .faint { color: var(--muted); }
+.sc-t td, .sc-t th { white-space: nowrap; } .sc-t td small { font-weight: 700; }
+.sbar { display: inline-flex; align-items: center; gap: 8px; min-width: 150px; justify-content: flex-end; }
+.sbar-t { position: relative; display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: var(--surface-2); }
+.sbar-t::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--border-strong); }
+.sbar-t i { position: absolute; top: 0; bottom: 0; border-radius: 4px; } .sbar-t i.p { background: var(--pos); } .sbar-t i.n { background: var(--neg); opacity: .8; }
+.sbar b { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.sc-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.chip.tr-pos[aria-pressed="false"] { color: var(--pos); } .chip.tr-neg[aria-pressed="false"] { color: var(--neg); } .chip.tr-amber[aria-pressed="false"] { color: #a06a00; } .chip.tr-impr[aria-pressed="false"] { color: var(--brand); }
+/* Sector card inside the index chart */
+.sec-card { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; background: var(--surface); }
+.sec-card-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .sec-card p { margin: 8px 0; font-size: 14px; line-height: 1.5; }
+.sec-card-g { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; align-items: start; }
+.sec-bars > b { display: block; font-size: 13px; margin-bottom: 6px; }
+.sb-row { display: grid; grid-template-columns: 30px 1fr 58px; align-items: center; gap: 8px; font-size: 13px; padding: 2px 0; }
+.sb-row .sbar-t { width: 100%; } .sb-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.sec-val { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .sec-val > div small { display: block; font-size: 11.5px; color: var(--muted); } .sec-val > div b { font-size: 18px; }
+.sec-val p { grid-column: 1 / -1; margin: 4px 0 0; }
+@media (max-width: 760px) {
+  .sc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sc-kpi b { font-size: 17px; }
+  .sec-card-g { grid-template-columns: 1fr; } .sbar { min-width: 120px; } .sbar-t { width: 64px; }
+}

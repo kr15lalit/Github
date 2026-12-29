@@ -64,17 +64,6 @@ SECTOR_INDICES_IN = [
     ("Nifty Metal", "^CNXMETAL", "Metals"), ("Nifty Realty", "^CNXREALTY", "Realty"),
     ("Nifty Energy", "^CNXENERGY", "Energy"), ("Nifty Infrastructure", "^CNXINFRA", "Infra"),
     ("Nifty PSE", "^CNXPSE", "PSU"),
-    # Thematic and extra sector indices. Yahoo doesn't carry history for all of them; any with too few
-    # bars are skipped automatically, so this list can be generous.
-    ("Nifty Private Bank", "NIFTY_PVT_BANK.NS", "Banks"), ("Nifty Healthcare", "NIFTY_HEALTHCARE.NS", "Pharma"),
-    ("Nifty Oil & Gas", "NIFTY_OIL_AND_GAS.NS", "Energy"), ("Nifty India Defence", "NIFTY_IND_DEFENCE.NS", "Defence"),
-    ("Nifty Consumer Durables", "NIFTY_CONSR_DURBL.NS", "Consumer"), ("Nifty CPSE", "NIFTY_CPSE.NS", "PSU"),
-    ("Nifty India Digital", "NIFTY_IND_DIGITAL.NS", "IT"), ("Nifty Chemicals", "NIFTY_CHEMICALS.NS", "Chemicals"),
-    ("Nifty India Tourism", "NIFTY_IND_TOURISM.NS", "Consumer"), ("Nifty Capital Markets", "NIFTY_CAPITAL_MKT.NS", "Financials"),
-    ("Nifty EV & New Age Auto", "NIFTY_EV.NS", "Auto"), ("Nifty Housing", "NIFTY_HOUSING.NS", "Realty"),
-    ("Nifty Mobility", "NIFTY_MOBILITY.NS", "Auto"), ("Nifty Transport & Logistics", "NIFTY_TRANS_LOGIS.NS", "Infra"),
-    ("Nifty Media", "^CNXMEDIA", "Media"), ("Nifty MNC", "^CNXMNC", "MNC"), ("Nifty Services", "^CNXSERVICE", "Services"),
-    ("Nifty Commodities", "^CNXCMDT", "Metals"),
 ]
 
 BREADTH_LEN = 60        # bars of breadth history for drill-down charts
@@ -605,9 +594,18 @@ def rrg(rs, tail=8, step=5):
 
 
 def sector_indices(market, bench_close, tz, close, out_dir):
-    """Sectoral indices analysed like stocks: returns, RSI, EMAs, Stage 2 and strength vs Nifty 50."""
+    """Sectoral and theme indices analysed like stocks. NSE's own daily index file is the main source
+    (all themes, plus P/E); Yahoo is the fallback if NSE can't be reached and no stored history exists."""
     if market != "IN":
         return
+    try:
+        import nse_indices
+        hist = nse_indices.update()
+        if hist["date"].nunique() >= 120:
+            return sector_indices_nse(nse_indices, hist, out_dir)
+        print("[IN] NSE index history too short; using Yahoo", flush=True)
+    except Exception as e:
+        print(f"::warning::NSE sector indices failed ({e}); using Yahoo", flush=True)
     defs = [(n, s_) for n, s_, _ in SECTOR_INDICES_IN]
     group = {s_: g for _, s_, g in SECTOR_INDICES_IN}
     data = download_ohlcv([s_ for _, s_ in defs] + [RRG_BENCH], period="2y")
@@ -655,6 +653,108 @@ def sector_indices(market, bench_close, tz, close, out_dir):
         payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "benchmark": bench_name, "rows": rows}
         (out_dir / f"{market}-sectoridx.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         print(f"[{market}] wrote {len(rows)} sectoral indices", flush=True)
+
+
+def _close_on(c, day):
+    """Close on or before a calendar date (within 5 days), with its date, like NSE's own lookbacks."""
+    s = c[c.index <= day]
+    if not len(s) or (day - s.index[-1]).days > 5:
+        return None, None
+    return float(s.iloc[-1]), s.index[-1]
+
+
+LOOKBACK = {"1W": pd.DateOffset(weeks=1), "1M": pd.DateOffset(months=1), "3M": pd.DateOffset(months=3),
+            "6M": pd.DateOffset(months=6), "1Y": pd.DateOffset(years=1)}
+
+
+def _rets(c, asof):
+    """Returns (%) over 1D, 1W, 1M, 3M, 6M and 1Y measured from the close on `asof`."""
+    c = c[c.index <= asof]
+    if len(c) < 2:
+        return {}
+    last = float(c.iloc[-1])
+    out = {"1D": (last / float(c.iloc[-2]) - 1) * 100}
+    for k, off in LOOKBACK.items():
+        base, _ = _close_on(c, c.index[-1] - off)
+        out[k] = (last / base - 1) * 100 if base else None
+    return out
+
+
+def trend_label(g3, g1):
+    """3-month and 1-year return vs the Nifty 500: Strong (beats both), Rising (3M only),
+    Fading (1Y only), Weak (neither)."""
+    if g3 is None or g1 is None:
+        return None
+    return ("Strong" if g1 > 0 else "Rising") if g3 > 0 else ("Fading" if g1 > 0 else "Weak")
+
+
+def sector_indices_nse(N, hist, out_dir, market="IN"):
+    F = N.frames(hist)
+    bench = F.get(N.BENCH)
+    if bench is None or len(bench) < 120:
+        raise ValueError("no Nifty 500 history")
+    bc = bench["Close"]
+    asof = bc.index[-1]
+    b_now = _rets(bc, asof)
+    m1_day = _close_on(bc, asof - LOOKBACK["1M"])[1]
+    b_prev = _rets(bc, m1_day) if m1_day is not None else {}
+    defs, data, rows = [], {}, []
+    for name, short, kind, yf in N.INDICES:
+        df = F.get(name)
+        if df is None or len(df) < 80 or df.index[-1] < asof - pd.Timedelta(days=5):
+            continue
+        sym = yf or "IDX:" + short
+        defs.append((name, sym)); data[sym] = df
+        c, h, l = df["Close"], df["High"], df["Low"]
+        price = float(c.iloc[-1])
+        long_ = len(c) >= 200
+        e10, e20, e50 = ema(c, 10), ema(c, 20), ema(c, 50)
+        e200 = ema(c, 200) if long_ else None
+        rsi = wilder_rsi(c)
+        rsi_ma = ema(rsi, 14)
+        hi52, lo52 = float(h.iloc[-252:].max()), float(l.iloc[-252:].min())
+        stage2 = sum([price > e50.iloc[-1], long_ and price > e200.iloc[-1], long_ and e50.iloc[-1] > e200.iloc[-1],
+                      long_ and e200.iloc[-1] > e200.iloc[-21], price > lo52 * 1.3, price > hi52 * 0.75, rsi.iloc[-1] > 50])
+        ret = lambda n: rnd((price / c.iloc[-1 - n] - 1) * 100) if len(c) > n else None
+        b = bc.reindex(c.index, method="ffill")
+        r_ = (c / b).dropna()
+        rel = {"20": rnd((r_.iloc[-1] / r_.iloc[-21] - 1) * 100), "63": rnd((r_.iloc[-1] / r_.iloc[-64] - 1) * 100)}
+        rel_hist = [sig4(x / r_.iloc[-60]) for x in r_.iloc[-60:].tolist()]
+        now = _rets(c, asof)
+        gap = {k: rnd(now[k] - b_now[k], 2) if now.get(k) is not None and b_now.get(k) is not None else None for k in b_now}
+        prev = _rets(c, m1_day) if m1_day is not None else {}
+        gp = lambda k: prev[k] - b_prev[k] if prev.get(k) is not None and b_prev.get(k) is not None else None
+        # Valuation: today's P/E against its own median over the stored history (up to 2 years).
+        pe = df["pe"].dropna()
+        pe_now = float(pe.iloc[-1]) if len(pe) and pe.index[-1] == c.index[-1] else None
+        pe_hist = pe.iloc[:-1] if len(pe) > 1 else pe
+        pe_med = float(pe_hist.median()) if len(pe_hist) >= 120 else None
+        last = df.iloc[-1]
+        rows.append({
+            "name": name, "short": short, "kind": kind, "symbol": sym, "yf": yf, "group": short,
+            "file": chart_file_name(sym), "date": c.index[-1].strftime("%Y-%m-%d"), "price": rnd(price, 2),
+            "chg": ret(1), "chg5": ret(5), "chg22": ret(22), "chg66": ret(66), "chg250": ret(250),
+            "rsi": int(round(rsi.iloc[-1])), "rsiAboveMA": bool(rsi.iloc[-1] > rsi_ma.iloc[-1]),
+            "emas": {"10": bool(price > e10.iloc[-1]), "20": bool(price > e20.iloc[-1]),
+                     "50": bool(price > e50.iloc[-1]), "200": bool(long_ and price > e200.iloc[-1])},
+            "from20": rnd((price / e20.iloc[-1] - 1) * 100), "from52": rnd((price / hi52 - 1) * 100),
+            "stage2": int(stage2), "rel": rel, "relHist": rel_hist, "rrg": rrg(r_),
+            "ret": {k: rnd(v, 2) for k, v in now.items()}, "gap": gap,
+            "trend": trend_label(gap.get("3M"), gap.get("1Y")), "trendPrev": trend_label(gp("3M"), gp("1Y")),
+            "pe": rnd(pe_now, 2), "pb": rnd(last["pb"], 2), "dy": rnd(last["dy"], 2),
+            "peMed": rnd(pe_med, 2), "peN": int(len(pe_hist)) if pe_med else None,
+            "peFrom": pe_hist.index[0].strftime("%Y-%m-%d") if pe_med else None,
+            "peDev": rnd((pe_now / pe_med - 1) * 100) if pe_now and pe_med else None,
+        })
+    write_index_charts(market, defs, data, out_dir)
+    bl = bench.iloc[-1]
+    payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "source": "NSE", "benchmark": "Nifty 500",
+               "asOf": asof.strftime("%Y-%m-%d"), "prevAsOf": m1_day.strftime("%Y-%m-%d") if m1_day is not None else None,
+               "bench": {"price": rnd(float(bc.iloc[-1]), 2), "ret": {k: rnd(v, 2) for k, v in b_now.items()},
+                         "pe": rnd(bl["pe"], 2), "pb": rnd(bl["pb"], 2), "dy": rnd(bl["dy"], 2)},
+               "rows": rows}
+    (out_dir / f"{market}-sectoridx.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    print(f"[{market}] wrote {len(rows)} sector and theme indices from NSE (as of {payload['asOf']})", flush=True)
 
 
 def sig4(x):
