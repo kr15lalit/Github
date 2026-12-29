@@ -1,0 +1,39 @@
+# Keeps a permanent copy of the market data the site publishes, so nothing is lost and models can
+# be tested on history later. Runs after each deploy and once a day. Files go to archive/ (outside
+# kestrel/, so saving them doesn't redeploy the site), gzipped, one folder per trading day.
+name: Kestrel — archive data
+
+on:
+  workflow_run:
+    workflows: ["Kestrel — refresh data & deploy"]
+    types: [completed]
+  schedule:
+    - cron: "33 18 * * *"   # 00:03 IST daily: AMFI NAVs and anything missed
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kestrel-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Save today's published data
+        env:
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: python kestrel/pipeline/archive_data.py --site "$SITE" --out archive
+      - name: Commit
+        run: |
+          git config user.name "kestrel-bot"
+          git config user.email "kestrel-bot@users.noreply.github.com"
+          git add archive
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "Archive market data $(date -u +%F)"
+          for i in 1 2 3 4; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep $((i*10)); done
+          exit 1
