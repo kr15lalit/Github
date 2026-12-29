@@ -71,8 +71,24 @@ def _xy(d, feats):
     return X
 
 
+PARAMS_FILE = HIST.parent / "backtest.json"
+DEFAULT = {"lam": 3.0, "w": 0.5}
+
+
+def params(sme: bool) -> dict:
+    """Settings chosen by the last self-tuning run (see tune()), else the defaults."""
+    try:
+        p = json.loads(PARAMS_FILE.read_text())["params"]["sme" if sme else "main"]
+        return {"lam": float(p["lam"]), "w": float(p["w"])}
+    except Exception:
+        return dict(DEFAULT)
+
+
 class Model:
-    def __init__(self, train: pd.DataFrame, sme: bool, lam=3.0):
+    def __init__(self, train: pd.DataFrame, sme: bool, lam=None, w=None):
+        p = params(sme)
+        lam = p["lam"] if lam is None else lam
+        self.w = p["w"] if w is None else w
         self.sme = sme
         self.feats = FEATS_SME if sme else FEATS
         t = train[(train["sme"] == int(sme)) & train["gain"].notna()]
@@ -84,13 +100,12 @@ class Model:
         y = t["gain"].values
         self.ym = y.mean()
         A = Z.T @ Z + lam * np.eye(Z.shape[1])
-        self.w = np.linalg.solve(A, Z.T @ (y - self.ym))
+        self.coef = np.linalg.solve(A, Z.T @ (y - self.ym))
         self.Z = Z
-        self.resid = np.abs(y - (Z @ self.w + self.ym))
 
     def predict(self, row: dict) -> float:
         z = (np.array([float(row.get(f) or 0) for f in self.feats]) - self.mu) / self.sd
-        return float(z @ self.w + self.ym)
+        return float(z @ self.coef + self.ym)
 
     def similar(self, row: dict, k=15):
         z = (np.array([float(row.get(f) or 0) for f in self.feats]) - self.mu) / self.sd
@@ -107,8 +122,8 @@ class Model:
     def estimate(self, row: dict) -> dict:
         sim = self.similar(row)
         pt = self.predict(row)
-        # Blend: the regression and the neighbours' median, then a range from the neighbours.
-        mid = 0.5 * pt + 0.5 * sim["median"]
+        # Blend: the regression and the neighbours' median (weight tuned on recent listings), range from the neighbours.
+        mid = self.w * pt + (1 - self.w) * sim["median"]
         return {"mid": round(mid, 1), "reg": round(pt, 1), "lo": round(sim["q1"], 1), "hi": round(sim["q3"], 1),
                 "similar": sim}
 
@@ -120,37 +135,61 @@ def _r(x, d=1):
         return None
 
 
-def backtest(d: pd.DataFrame, sme: bool, start="2024-07-01"):
-    """Walk forward: estimate each IPO with a model trained only on IPOs listed before it closed."""
+def walk(d: pd.DataFrame, sme: bool, start="2024-07-01", lam=None):
+    """Walk forward: each IPO estimated by a model trained only on IPOs that listed before it closed."""
     rows = d[(d["sme"] == int(sme)) & d["gain"].notna() & (d["end"] >= start)].sort_values("end")
     out = []
     for _, r in rows.iterrows():
         past = d[d["listed"] < r["end"]]
         if (past["sme"] == int(sme)).sum() < 40:
             continue
-        m = Model(past, sme)
-        e = m.estimate(r.to_dict())
-        out.append({"symbol": r["symbol"], "end": r["end"], "actual": r["gain"], "est": e["mid"], "lo": e["lo"],
-                    "hi": e["hi"], "mood": r["mood"]})
-    b = pd.DataFrame(out)
+        m = Model(past, sme, lam=lam, w=0.5)
+        sim = m.similar(r.to_dict())
+        out.append({"symbol": r["symbol"], "end": r["end"], "actual": r["gain"], "reg": m.predict(r.to_dict()),
+                    "med": sim["median"], "lo": sim["q1"], "hi": sim["q3"], "mood": r["mood"]})
+    return pd.DataFrame(out)
+
+
+def score(b: pd.DataFrame, w: float) -> dict:
     if b.empty:
-        return b, {}
-    err = (b["est"] - b["actual"]).abs()
-    naive = (b["mood"] - b["actual"]).abs()
-    stats = {"n": len(b), "mae": round(float(err.mean()), 1), "medae": round(float(err.median()), 1),
-             "naiveMae": round(float(naive.mean()), 1),
-             "corr": round(float(np.corrcoef(b["est"], b["actual"])[0, 1]), 2),
-             "dirHit": round(float(((b["est"] > 0) == (b["actual"] > 0)).mean() * 100), 0),
-             "inRange": round(float(((b["actual"] >= b["lo"]) & (b["actual"] <= b["hi"])).mean() * 100), 0)}
-    return b, stats
+        return {}
+    est = w * b["reg"] + (1 - w) * b["med"]
+    err = (est - b["actual"]).abs()
+    return {"n": len(b), "mae": round(float(err.mean()), 1), "medae": round(float(err.median()), 1),
+            "naiveMae": round(float((b["mood"] - b["actual"]).abs().mean()), 1),
+            "corr": round(float(np.corrcoef(est, b["actual"])[0, 1]), 2),
+            "dirHit": round(float(((est > 0) == (b["actual"] > 0)).mean() * 100), 0),
+            "inRange": round(float(((b["actual"] >= b["lo"]) & (b["actual"] <= b["hi"])).mean() * 100), 0)}
+
+
+def backtest(d: pd.DataFrame, sme: bool, start="2024-07-01"):
+    p = params(sme)
+    b = walk(d, sme, start, p["lam"])
+    return b, score(b, p["w"])
+
+
+def tune(d: pd.DataFrame, sme: bool, start="2024-07-01", recent_days=365):
+    """Self-tuning: pick the settings that predicted the last year's listings best, then report the full test."""
+    cut = (pd.Timestamp.now() - pd.Timedelta(days=recent_days)).strftime("%Y-%m-%d")
+    best = None
+    for lam in (1.0, 3.0, 10.0, 30.0):
+        b = walk(d, sme, start, lam)
+        rec = b[b["end"] >= cut]
+        for w in (0.0, 0.25, 0.5, 0.75, 1.0):
+            m = score(rec, w).get("mae", 1e9)
+            if best is None or m < best[0]:
+                best = (m, lam, w, b)
+    _, lam, w, b = best
+    return {"lam": lam, "w": w}, score(b, w), score(b[b["end"] >= cut], w)
 
 
 if __name__ == "__main__":
     d = load()
     print(f"{len(d)} IPOs, {d['gain'].notna().sum()} with listing prices")
-    out = {"asOf": pd.Timestamp.now("Asia/Kolkata").strftime("%Y-%m-%d")}
+    out = {"asOf": pd.Timestamp.now("Asia/Kolkata").strftime("%Y-%m-%d"), "params": {}, "lastYear": {}}
     for sme in (False, True):
-        b, st = backtest(d, sme)
-        print("SME" if sme else "Mainboard", st)
-        out["sme" if sme else "main"] = st
-    (HIST.parent / "backtest.json").write_text(json.dumps(out, indent=1))
+        k = "sme" if sme else "main"
+        p, st, last = tune(d, sme)
+        print("SME" if sme else "Mainboard", p, st, "last 12 months:", last)
+        out["params"][k], out[k], out["lastYear"][k] = p, st, last
+    PARAMS_FILE.write_text(json.dumps(out, indent=1))

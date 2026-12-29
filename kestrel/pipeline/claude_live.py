@@ -201,6 +201,11 @@ def ipo_log(prev_log, ipo, now):
         if i.get("mid") is not None:
             log[i["symbol"]] = {k: i.get(k) for k in ("symbol", "company", "sme", "end", "listing", "price", "mid", "lo",
                                                       "hi", "gmp", "verdict")} | {"at": now.isoformat(timespec="minutes")}
+    # Verify: once an IPO has listed, store the actual listing-day result next to our final estimate.
+    actual = {r["symbol"]: r for r in ipo.get("recent", []) if r.get("gain") is not None}
+    for k, v in log.items():
+        if v.get("actual") is None and k in actual:
+            v.update(actual=actual[k]["gain"], actualOpen=actual[k].get("gainOpen"), listed=actual[k].get("listed"))
     cut = str((now - pd.Timedelta(days=400)).date())
     return {k: v for k, v in log.items() if (v.get("end") or "9999") >= cut}
 
