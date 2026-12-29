@@ -188,6 +188,8 @@ def ipo_section(src, now):
     if cards is None:
         cards = site.get("open", [])
     sec = ipo_private.section(cards, now=now)
+    sec["upcoming"] = [{k: c.get(k) for k in ("symbol", "company", "sme", "start", "end", "listing", "bandLo", "bandHi", "lot", "minAmt")}
+                       for c in site.get("upcoming", [])]
     sec["recent"] = [{k: r.get(k) for k in ("symbol", "listed", "gain", "gainOpen")} for r in site.get("history", {}).get("recent", [])]
     return sec
 
