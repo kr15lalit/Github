@@ -64,6 +64,17 @@ SECTOR_INDICES_IN = [
     ("Nifty Metal", "^CNXMETAL", "Metals"), ("Nifty Realty", "^CNXREALTY", "Realty"),
     ("Nifty Energy", "^CNXENERGY", "Energy"), ("Nifty Infrastructure", "^CNXINFRA", "Infra"),
     ("Nifty PSE", "^CNXPSE", "PSU"),
+    # Thematic and extra sector indices. Yahoo doesn't carry history for all of them; any with too few
+    # bars are skipped automatically, so this list can be generous.
+    ("Nifty Private Bank", "NIFTY_PVT_BANK.NS", "Banks"), ("Nifty Healthcare", "NIFTY_HEALTHCARE.NS", "Pharma"),
+    ("Nifty Oil & Gas", "NIFTY_OIL_AND_GAS.NS", "Energy"), ("Nifty India Defence", "NIFTY_IND_DEFENCE.NS", "Defence"),
+    ("Nifty Consumer Durables", "NIFTY_CONSR_DURBL.NS", "Consumer"), ("Nifty CPSE", "NIFTY_CPSE.NS", "PSU"),
+    ("Nifty India Digital", "NIFTY_IND_DIGITAL.NS", "IT"), ("Nifty Chemicals", "NIFTY_CHEMICALS.NS", "Chemicals"),
+    ("Nifty India Tourism", "NIFTY_IND_TOURISM.NS", "Consumer"), ("Nifty Capital Markets", "NIFTY_CAPITAL_MKT.NS", "Financials"),
+    ("Nifty EV & New Age Auto", "NIFTY_EV.NS", "Auto"), ("Nifty Housing", "NIFTY_HOUSING.NS", "Realty"),
+    ("Nifty Mobility", "NIFTY_MOBILITY.NS", "Auto"), ("Nifty Transport & Logistics", "NIFTY_TRANS_LOGIS.NS", "Infra"),
+    ("Nifty Media", "^CNXMEDIA", "Media"), ("Nifty MNC", "^CNXMNC", "MNC"), ("Nifty Services", "^CNXSERVICE", "Services"),
+    ("Nifty Commodities", "^CNXCMDT", "Metals"),
 ]
 
 BREADTH_LEN = 60        # bars of breadth history for drill-down charts
@@ -569,14 +580,43 @@ def write_index_charts(market, defs, data, out_dir):
         (folder / chart_file_name(s)).write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
 
 
+RRG_BENCH = "^CRSLDX"   # Nifty 500
+
+
+def rrg(rs, tail=8, step=5):
+    """Relative rotation: (RS-Ratio, RS-Momentum) points, one a week, for the last `tail` weeks.
+
+    RS is the index divided by the benchmark. RS-Ratio = 100 x its 10-day EMA over its 50-day EMA, so above
+    100 means the index is outperforming its own recent trend vs the market. RS-Momentum = 100 x the
+    RS-Ratio now over 10 sessions ago: above 100 means that outperformance is picking up.
+    Quadrants: Leading (both > 100), Weakening (ratio > 100, momentum < 100), Lagging (both < 100),
+    Improving (ratio < 100, momentum > 100)."""
+    if rs is None or len(rs) < 80:
+        return None
+    ratio = 100 * rs.ewm(span=10, adjust=False).mean() / rs.ewm(span=50, adjust=False).mean()
+    mom = 100 * ratio / ratio.shift(10)
+    pts = []
+    for k in range(tail - 1, -1, -1):
+        i = len(rs) - 1 - k * step
+        if i < 60 or mom.iloc[i] != mom.iloc[i]:
+            continue
+        pts.append([round(float(ratio.iloc[i]), 2), round(float(mom.iloc[i]), 2)])
+    return pts or None
+
+
 def sector_indices(market, bench_close, tz, close, out_dir):
     """Sectoral indices analysed like stocks: returns, RSI, EMAs, Stage 2 and strength vs Nifty 50."""
     if market != "IN":
         return
     defs = [(n, s_) for n, s_, _ in SECTOR_INDICES_IN]
     group = {s_: g for _, s_, g in SECTOR_INDICES_IN}
-    data = download_ohlcv([s_ for _, s_ in defs], period="2y")
+    data = download_ohlcv([s_ for _, s_ in defs] + [RRG_BENCH], period="2y")
     drop_unfinished_bar(data, tz, close)
+    # Rotation and relative strength are measured against the broad market (Nifty 500) when available.
+    bench_name = "Nifty 50"
+    nb = data.pop(RRG_BENCH, None)
+    if nb is not None and len(nb) >= 210:
+        bench_close, bench_name = nb["Close"], "Nifty 500"
     write_index_charts(market, defs, data, out_dir)
     rows = []
     for name, s_ in defs:
@@ -593,13 +633,14 @@ def sector_indices(market, bench_close, tz, close, out_dir):
         stage2 = sum([price > e50.iloc[-1], price > e200.iloc[-1], e50.iloc[-1] > e200.iloc[-1],
                       e200.iloc[-1] > e200_prev, price > lo52 * 1.3, price > hi52 * 0.75, rsi.iloc[-1] > 50])
         ret = lambda n: rnd((price / c.iloc[-1 - n] - 1) * 100) if len(c) > n else None
-        rel = rel_hist = None
+        rel = rel_hist = rrg_tail = None
         if bench_close is not None and len(bench_close):
             b = bench_close.reindex(c.index, method="ffill")
             r_ = (c / b).dropna()
             if len(r_) > 63:
                 rel = {"20": rnd((r_.iloc[-1] / r_.iloc[-21] - 1) * 100), "63": rnd((r_.iloc[-1] / r_.iloc[-64] - 1) * 100)}
                 rel_hist = [sig4(x / r_.iloc[-60]) for x in r_.iloc[-60:].tolist()]
+                rrg_tail = rrg(r_)
         rows.append({
             "name": name, "symbol": s_, "group": group[s_], "file": chart_file_name(s_),
             "date": c.index[-1].strftime("%Y-%m-%d"), "price": rnd(price, 2),
@@ -608,10 +649,10 @@ def sector_indices(market, bench_close, tz, close, out_dir):
             "emas": {"10": bool(price > e10.iloc[-1]), "20": bool(price > e20.iloc[-1]),
                      "50": bool(price > e50.iloc[-1]), "200": bool(price > e200.iloc[-1])},
             "from20": rnd((price / e20.iloc[-1] - 1) * 100), "from52": rnd((price / hi52 - 1) * 100),
-            "stage2": int(stage2), "rel": rel, "relHist": rel_hist,
+            "stage2": int(stage2), "rel": rel, "relHist": rel_hist, "rrg": rrg_tail,
         })
     if rows:
-        payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "benchmark": "Nifty 50", "rows": rows}
+        payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "benchmark": bench_name, "rows": rows}
         (out_dir / f"{market}-sectoridx.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         print(f"[{market}] wrote {len(rows)} sectoral indices", flush=True)
 
