@@ -170,6 +170,44 @@ def sector_pulse(sidx, data, now):
 RRG_BENCH = "^CRSLDX"
 
 
+def ipo_section(src, now):
+    """Private IPO estimates (see ipo_private.py). Live NSE demand when reachable, else the site's IPO file."""
+    import ipo_build
+    import ipo_private
+    try:
+        site = src.json("data/IN-ipo.json")
+    except Exception:
+        site = {}
+    cards = None
+    try:
+        import ipo_data
+        cur = [c for c in ipo_data.current() if (c.get("status") or "").lower() == "active"]
+        cards = [ipo_build.issue_card(c, []) for c in cur]
+    except Exception as e:
+        print(f"IPO live fetch failed, using the site file: {e}", file=sys.stderr)
+    if cards is None:
+        cards = site.get("open", [])
+    sec = ipo_private.section(cards, now=now)
+    sec["recent"] = [{k: r.get(k) for k in ("symbol", "listed", "gain", "gainOpen")} for r in site.get("history", {}).get("recent", [])]
+    return sec
+
+
+def ipo_log(prev_log, ipo, now):
+    """Latest estimate per IPO, carried from snapshot to snapshot, for the estimate-vs-actual record (kept 400 days)."""
+    log = dict(prev_log or {})
+    for i in ipo.get("issues", []):
+        if i.get("mid") is not None:
+            log[i["symbol"]] = {k: i.get(k) for k in ("symbol", "company", "sme", "end", "listing", "price", "mid", "lo",
+                                                      "hi", "verdict")} | {"at": now.isoformat(timespec="minutes")}
+    cut = str((now - pd.Timedelta(days=400)).date())
+    return {k: v for k, v in log.items() if (v.get("end") or "9999") >= cut}
+
+
+def latest_snap(folder):
+    docs = load_docs(folder)
+    return (max(docs), docs[max(docs)]) if docs else (None, None)
+
+
 def _yf(r):
     """Yahoo symbol for a sector-index row (NSE-sourced rows carry it in 'yf'; theme-only ones have none)."""
     if "yf" in r:
@@ -748,6 +786,28 @@ def main():
 
     now = pd.Timestamp(a.now, tz=IST) if a.now else pd.Timestamp.now(tz=IST)
     src = intraday.Source(SITE)
+    if now.weekday() < 5 and now.time() >= dtime(17, 0) and not a.force:
+        # Evening run: only the IPO estimates, on the final demand after bidding closes at 5 PM.
+        try:
+            ipo = ipo_section(src, now)
+        except Exception as e:
+            print(f"SKIP: IPO update failed: {str(e)[:120]}")
+            return
+        if not any(i.get("mid") is not None and i.get("end") == str(now.date()) for i in ipo["issues"]):
+            print("SKIP: no IPO closed today")
+            return
+        last_id, last = latest_snap(a.snaps)
+        if not last:
+            print("SKIP: no snapshot to add the IPO update to")
+            return
+        doc = dict(last, ipo=ipo, ipoLog=ipo_log(last.get("ipoLog"), ipo, now))   # same snapshot, fresh IPO numbers
+        Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        doc_id = now.strftime("%Y-%m-%d_%H%M")
+        old = [d for d in load_docs(a.snaps) if d[:10] == doc_id[:10] and d != doc_id]
+        files = write_batches(a.writes, [("set", "snaps", doc_id, str(Path(a.out).resolve()))]
+                              + [("delete", "snaps", d, None) for d in old]) if a.writes else []
+        print(f"OK ipo-only {doc_id} · {len(ipo['issues'])} IPOs · apply in order: {' '.join(files) or 'none'}")
+        return
     daily = src.json("data/IN-daily.json")
     session = daily["session"]
     after_session = str(now.date()) > session
@@ -904,6 +964,12 @@ def main():
                 journal.append(rec)
                 fresh[rid] = rec
 
+    ipo = None
+    try:
+        ipo = ipo_section(src, now)
+    except Exception as e:
+        print(f"IPO section failed: {e}", file=sys.stderr)
+        ipo = {"error": str(e)[:200], "issues": []}
     counts = {"intraday": len(intra), "btst": len(btst), "positional": len(pos), "trades": len(trades),
               "confirmed": sum(1 for c in pos if c["status"] == "confirmed")}
     doc = {
@@ -916,6 +982,8 @@ def main():
         "options": opt_section,
         "board": board,
         "sectorPulse": pulse,
+        "ipo": ipo,
+        "ipoLog": ipo_log((latest_snap(a.snaps)[1] or {}).get("ipoLog"), ipo or {}, now),
     }
     for c in intra + btst:                                     # check names live in the journal, not the snapshot
         c.pop("checks", None)

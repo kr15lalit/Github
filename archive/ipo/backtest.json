@@ -1,0 +1,21 @@
+{
+ "asOf": "2026-12-30",
+ "main": {
+  "n": 281,
+  "mae": 15.2,
+  "medae": 11.2,
+  "naiveMae": 20.3,
+  "corr": 0.62,
+  "dirHit": 77.0,
+  "inRange": 47.0
+ },
+ "sme": {
+  "n": 287,
+  "mae": 24.9,
+  "medae": 19.2,
+  "naiveMae": 30.9,
+  "corr": 0.65,
+  "dirHit": 70.0,
+  "inRange": 46.0
+ }
+}
