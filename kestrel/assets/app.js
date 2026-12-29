@@ -633,7 +633,7 @@
       <p>${lead} ${m.new ? `${m.new} scheme${m.new > 1 ? "s" : ""} bought it for the first time.` : ""} ${m.exit ? `${m.exit} sold out.` : ""}</p>
       <div class="table-wrap"><table class="grid mf-t"><thead><tr class="cols"><th class="l">Scheme</th><th class="l">Fund house</th><th>Shares</th><th>Value</th><th>% of scheme</th><th>1M change</th></tr></thead><tbody>
       ${d.map((x) => `<tr><td class="l">${esc(S[x[0]][0])}</td><td class="l">${esc(S[x[0]][1])}</td><td>${x[1] ? qtyFmt(x[1]) : "--"}</td><td>${x[1] ? val(x[1]) : "--"}</td><td>${x[1] ? nf(x[2], 2) + "%" : "--"}</td><td>${ch(x)}</td></tr>`).join("")}
-      </tbody></table></div><p class="caption">${esc(mfSource())} Value uses today's price.</p></section>`;
+      </tbody></table></div><p class="caption">${esc(mfSource())} Value uses today's price. <a href="funds.html?stock=${encodeURIComponent(r.ticker)}">See what each fund house did on Fund Flows →</a></p></section>`;
   }
   async function openFundMoves(amc, idx) {
     try { mfFunds = mfFunds || await mfJson("data/IN-mf-funds.json"); } catch (e) { return toast("Fund data isn't available yet"); }

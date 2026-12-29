@@ -306,7 +306,9 @@ def build_outputs(cur: dict, prev: dict, month: str, pmonth: str, universe: dict
                     phold[t][i] = (q, p)
     comparable = cur_schemes & prev_schemes  # schemes present in both months' files
 
-    rows, detail = {}, {}
+    amc_names = sorted(cur)
+    amc_ix = {a: k for k, a in enumerate(amc_names)}
+    rows, detail, by_amc = {}, {}, {}
     fund_moves = defaultdict(lambda: {"new": [], "exit": [], "add": [], "trim": []})
     for t in set(hold) | set(phold):
         h, ph = hold.get(t, {}), phold.get(t, {})
@@ -336,7 +338,42 @@ def build_outputs(cur: dict, prev: dict, month: str, pmonth: str, universe: dict
         if not h and not exit_:
             continue
         chg = round((cq / pq - 1) * 100, 1) if pq > 0 else (None if not cq else 100.0)
-        rows[t] = [len(h), round(qty), round(qty / shares * 100, 2) if shares else None, chg, len(new), len(exit_), len(add), len(trim)]
+        # What each fund house did: [house, schemes holding, shares now, shares now (compared schemes), shares before, new, sold out, added, trimmed, largest % of a scheme]
+        per = {}
+        new_s, exit_s = set(new), set(exit_)
+        add_s, trim_s = {i for i, _ in add}, {i for i, _ in trim}
+        for i in set(h) | set(i for i in ph if i in comparable):
+            a = schemes[i][1]
+            x = per.setdefault(a, [amc_ix[a], 0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, False])
+            if i in h:
+                x[1] += 1
+                x[2] += h[i][0]
+                x[9] = max(x[9], h[i][1] or 0)
+            if i in comparable:
+                x[10] = True
+                if i in h:
+                    x[3] += h[i][0]          # in today's shares
+                if i in ph:
+                    x[4] += ph[i][0] * f     # last month, adjusted for bonus issues and splits
+            x[5] += i in new_s
+            x[6] += i in exit_s
+            x[7] += i in add_s
+            x[8] += i in trim_s
+        houses = []
+        buy = sell = 0
+        for a, x in per.items():
+            cmp_ = x.pop()
+            if cmp_:
+                if x[4] == 0 and x[3] > 0 or x[4] > 0 and x[3] >= x[4] * 1.02:
+                    buy += 1
+                elif x[4] > 0 and x[3] <= x[4] * 0.98:
+                    sell += 1
+            houses.append([x[0], x[1], round(x[2]), round(x[3]) if cmp_ else None, round(x[4]) if cmp_ else None, x[5], x[6], x[7], x[8], round(x[9], 2)])
+        houses.sort(key=lambda x: -x[2])
+        by_amc[t] = houses
+        max_pct = max((x[9] for x in houses), default=0)
+        rows[t] = [len(h), round(qty), round(qty / shares * 100, 2) if shares else None, chg, len(new), len(exit_), len(add), len(trim),
+                   sum(1 for x in houses if x[1]), buy, sell, max_pct, round(cq * f), round(pq * f)]
         top = sorted(h.items(), key=lambda kv: -kv[1][0])[:30]
         det = [[i, round(q), round(p, 2), round(ph[i][0] * f) if i in ph else (-1 if i in comparable else None)] for i, (q, p) in top]
         det += [[i, 0, 0, round(ph[i][0] * f)] for i in sorted(exit_, key=lambda i: -ph[i][0])[:10]]
@@ -344,10 +381,12 @@ def build_outputs(cur: dict, prev: dict, month: str, pmonth: str, universe: dict
 
     amcs = [{"name": a, "month": cur[a]["month"], "schemes": len(cur[a]["schemes"]), "compared": a in both} for a in sorted(cur)]
     summary = {"month": month, "prev": pmonth, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-               "amcs": amcs, "schemes": len(cur_schemes), "fields": ["schemes", "qty", "stakePct", "chgPct", "new", "exit", "added", "trimmed"],
+               "amcs": amcs, "schemes": len(cur_schemes), "fields": ["schemes", "qty", "stakePct", "chgPct", "new", "exit", "added", "trimmed", "houses", "housesBuy", "housesSell", "maxPct", "cmpQty", "prevQty"],
                "rows": rows}
     (out_dir / "IN-mf.json").write_text(json.dumps(summary, separators=(",", ":")), encoding="utf-8")
     (out_dir / "IN-mf-detail.json").write_text(json.dumps({"month": month, "prev": pmonth, "schemes": schemes, "rows": detail}, separators=(",", ":")), encoding="utf-8")
+    (out_dir / "IN-mf-amc.json").write_text(json.dumps({"month": month, "prev": pmonth, "amcs": amc_names,
+        "fields": ["house", "schemes", "qty", "cmpQty", "prevQty", "new", "exit", "added", "trimmed", "maxPct"], "rows": by_amc}, separators=(",", ":")), encoding="utf-8")
     funds = []
     for i in sorted(cur_schemes, key=lambda i: (schemes[i][1], schemes[i][0])):
         mv = fund_moves.get(i, {"new": [], "exit": [], "add": [], "trim": []})
