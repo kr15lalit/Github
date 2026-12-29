@@ -389,7 +389,7 @@
     return data.provisional ? ` <span class="demo-flag" title="Yahoo hasn't published the official daily bar for ${esc(data.provisional.date)} yet, so it was built from hourly data. Closes may differ slightly from the official close and volume is incomplete. It is replaced automatically on the next refresh.">PROVISIONAL</span>` : "";
   }
   // ---------- sector dashboards: money flow, CMF heatmap, RS leadership ----------
-  const SEC_TABS = [["table", "Rotation table"], ["idx", "Sectoral indices"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
+  const SEC_TABS = [["table", "Rotation table"], ["rrg", "Rotation chart"], ["idx", "Sectoral indices"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
   // ---------- sectoral indices (data/IN-sectoridx.json) ----------
   let secIdx = null, secIdxSort = { k: "chg22", dir: -1 };
   const loadSecIdx = () => secIdx || (secIdx = fetch(`data/${state.market}-sectoridx.json`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.json(); }).catch((e) => { secIdx = null; throw e; }));
@@ -397,7 +397,7 @@
   const relSpark = (v) => { if (!v || v.length < 5) return ""; const lo = Math.min(...v), hi = Math.max(...v), W = 90, H = 26; const pts = v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - ((x - lo) / (hi - lo || 1)) * (H - 4)).toFixed(1)}`).join(" "); const up = v[v.length - 1] >= v[0]; return `<svg class="rel-sp" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="var(${up ? "--pos" : "--neg"})" stroke-width="1.6" points="${pts}"/></svg>`; };
   const IDX_COLS = [
     ["name", "Index", "l"], ["price", "Value"], ["chg", "1D"], ["chg5", "1W"], ["chg22", "1M"], ["chg66", "3M"], ["chg250", "1Y"],
-    ["rel20", "vs Nifty", "c", "Change in the index relative to the Nifty 50 over 20 sessions; the line shows the last 60"], ["rsi", "RSI", "c"], ["emas", "EMAs", "c", "Price above the 10/20/50/200-day EMAs: green above, red below"],
+    ["rel20", "vs market", "c", "Change in the index relative to the benchmark (Nifty 500) over 20 sessions; the line shows the last 60"], ["rsi", "RSI", "c"], ["emas", "EMAs", "c", "Price above the 10/20/50/200-day EMAs: green above, red below"],
     ["from20", "% from 20 EMA"], ["from52", "From 52W high"], ["stage2", "Stage 2", "c"], ["trend", "Trend", "c"],
   ];
   function secIdxHtml(j) {
@@ -427,6 +427,60 @@
     box.innerHTML = '<p class="caption" style="padding:16px">Loading sectoral indices…</p>';
     try { const j = await loadSecIdx(); if (state.secTab === "idx") box.innerHTML = secIdxHtml(j); }
     catch (e) { box.innerHTML = `<p class="caption" style="padding:16px">Sectoral index data isn't available yet. It is written by the data pipeline on its next run.</p>`; }
+  }
+  // ---------- rotation chart (relative rotation graph) from data/IN-sectoridx.json ----------
+  const QUAD = {
+    lead: ["Leading", "pos", "Beating the market and still gaining."],
+    weak: ["Weakening", "amber", "Still ahead of the market, but losing pace: often where rallies tire."],
+    lag: ["Lagging", "neg", "Behind the market and still slipping."],
+    impr: ["Improving", "impr", "Behind the market but turning up: where new leaders often appear first."],
+  };
+  const quadOf = (p) => p[0] >= 100 ? (p[1] >= 100 ? "lead" : "weak") : (p[1] >= 100 ? "impr" : "lag");
+  let rrgOnly = null;
+  function rrgHtml(j) {
+    const rows = j.rows.filter((x) => x.rrg && x.rrg.length >= 2);
+    if (!rows.length) return `<p class="caption" style="padding:16px">The rotation chart appears after the next evening data update.</p>`;
+    const TAIL = rrgOnly ? 8 : 5;                       // shorter tails keep the full chart readable
+    const shown = rows.filter((x) => !rrgOnly || rrgOnly === x.symbol).map((x) => ({...x, rrg: x.rrg.slice(-TAIL)}));
+    const all = shown.flatMap((x) => x.rrg);
+    const span = (k) => Math.max(1.5, ...all.map((p) => Math.abs(p[k] - 100))) * 1.12;
+    const sx = span(0), sy = span(1), W = 640, H = 520, P = 34;
+    const X = (v) => P + (v - (100 - sx)) / (2 * sx) * (W - 2 * P), Y = (v) => H - P - (v - (100 - sy)) / (2 * sy) * (H - 2 * P);
+    const hue = (i) => `hsl(${Math.round(i * 360 / rows.length * 7 % 360)} 62% 45%)`;
+    const tails = shown.map((x) => {
+      const i = rows.findIndex((y) => y.symbol === x.symbol), col = hue(i), pts = x.rrg.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`), last = x.rrg[x.rrg.length - 1];
+      const nm = x.name.replace(/^Nifty (India )?/, "");
+      return `<g class="rrg-s" data-rrg="${esc(x.symbol)}" style="--c:${col}"><polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-opacity=".75"/>
+        ${x.rrg.slice(0, -1).map((p) => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.2" fill="${col}" fill-opacity=".55"/>`).join("")}
+        <circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="6" fill="${col}" stroke="var(--surface)" stroke-width="1.5"><title>${esc(x.name)}: ${QUAD[quadOf(last)][0]}</title></circle>
+        <text x="${(X(last[0]) + 8).toFixed(1)}" y="${(Y(last[1]) + 4).toFixed(1)}" fill="${col}">${esc(nm)}</text></g>`;
+    }).join("");
+    const cx = X(100), cy = Y(100);
+    const svg = `<svg class="rrg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Relative rotation graph of NSE sector indices against the ${esc(j.benchmark || "market")}">
+      <rect x="${cx}" y="${P}" width="${W - P - cx}" height="${cy - P}" class="q lead"/><rect x="${cx}" y="${cy}" width="${W - P - cx}" height="${H - P - cy}" class="q weak"/>
+      <rect x="${P}" y="${cy}" width="${cx - P}" height="${H - P - cy}" class="q lag"/><rect x="${P}" y="${P}" width="${cx - P}" height="${cy - P}" class="q impr"/>
+      <line x1="${cx}" y1="${P}" x2="${cx}" y2="${H - P}" class="ax"/><line x1="${P}" y1="${cy}" x2="${W - P}" y2="${cy}" class="ax"/>
+      <text x="${W - P - 6}" y="${P + 16}" text-anchor="end" class="ql pos">Leading</text><text x="${W - P - 6}" y="${H - P - 8}" text-anchor="end" class="ql amber">Weakening</text>
+      <text x="${P + 6}" y="${H - P - 8}" class="ql neg">Lagging</text><text x="${P + 6}" y="${P + 16}" class="ql impr">Improving</text>
+      <text x="${W / 2}" y="${H - 8}" text-anchor="middle" class="al">Relative strength vs ${esc(j.benchmark || "market")} →</text>
+      <text x="12" y="${H / 2}" transform="rotate(-90 12 ${H / 2})" text-anchor="middle" class="al">Momentum of relative strength →</text>
+      ${tails}</svg>`;
+    const groups = Object.keys(QUAD).map((q) => {
+      const xs = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) === q);
+      // Weeks in the current quadrant, counted back along the tail.
+      const wk = (x) => { let n = 0; for (let i = x.rrg.length - 1; i >= 0 && quadOf(x.rrg[i]) === q; i--) n++; return n; };
+      return `<div class="rrg-q"><h4><span class="pill ${QUAD[q][1]}">${QUAD[q][0]}</span> <small>${esc(QUAD[q][2])}</small></h4>
+        <div class="rrg-chips">${xs.length ? xs.map((x) => { const n = wk(x); return `<button type="button" class="chip" data-rrg="${esc(x.symbol)}" aria-pressed="${rrgOnly === x.symbol}">${esc(x.name.replace(/^Nifty (India )?/, ""))} <small>${n >= x.rrg.length ? n + "+ wk" : n === 1 ? "new this week" : n + " wk"}</small></button>`; }).join("") : '<span class="caption">None</span>'}</div></div>`;
+    }).join("");
+    return `<div class="sec-help"><b>Where money is rotating.</b> Each dot is an NSE sector index; its tail shows the last 5 weeks (tap one to see 8). Right = stronger than the ${esc(j.benchmark || "market")}, up = that strength is growing. Sectors usually move clockwise: Improving → Leading → Weakening → Lagging. Tap a sector to show only its path; tap again to show all. <span class="caption">End-of-day data, updated each evening.</span></div>
+      <div class="rrg-wrap">${svg}</div><div class="rrg-list">${groups}</div>
+      ${rrgOnly ? `<p class="caption"><button type="button" class="linkbtn" data-sidx="${esc(rrgOnly)}">Open the ${esc((rows.find((x) => x.symbol === rrgOnly) || {}).name || "")} chart</button></p>` : ""}`;
+  }
+  async function renderRrg(box) {
+    if (state.market !== "IN") { box.innerHTML = `<p class="caption" style="padding:16px">The rotation chart is available for India only.</p>`; return; }
+    box.innerHTML = '<p class="caption" style="padding:16px">Loading the rotation chart…</p>';
+    try { const j = await loadSecIdx(); if (state.secTab === "rrg") box.innerHTML = rrgHtml(j); }
+    catch (e) { box.innerHTML = `<p class="caption" style="padding:16px">Sector index data isn't available yet.</p>`; }
   }
   async function openSecIdx(sym) {
     const j = await loadSecIdx(); const x = j.rows.find((r) => r.symbol === sym); if (!x) return;
@@ -462,6 +516,7 @@
     const box = $("#secExtra");
     if (state.secTab === "lead") { box.innerHTML = rsLeadership(); return; }
     if (state.secTab === "idx") return renderSecIdx(box);
+    if (state.secTab === "rrg") return renderRrg(box);
     box.innerHTML = '<p class="caption" style="padding:16px">Loading sector flows…</p>';
     let j;
     try { j = await loadSecFlows(); }
@@ -1088,7 +1143,7 @@
       if (e.target.closest("#capBtn")) return setCapMenu($("#capMenu").hidden);
       if (e.target.closest("[data-cap-all]")) { state.cap = []; state.limit = 100; renderCap(); return render(); }
       if (e.target.closest("[data-cap-done]")) return setCapMenu(false);
-      const t = e.target.closest("button, [data-open], [data-sort], [data-ssort], [data-sidx-sort], a, label"); if (!t) { $("#suggest").hidden = true; return; }
+      const t = e.target.closest("button, [data-open], [data-sort], [data-ssort], [data-sidx-sort], [data-rrg], a, label"); if (!t) { $("#suggest").hidden = true; return; }
       const d = t.dataset;
       if (!t.closest(".search")) $("#suggest").hidden = true;
       if (d.market && d.market !== state.market) { state.market = d.market; state.sector = []; state.limit = 100; state.list = -1; return reload(); }
@@ -1109,6 +1164,7 @@
       if (d.index != null) return openIndex(+d.index);
       if (d.sidx) return openSecIdx(d.sidx);
       if (d.mf) { openStock(d.mf); setTimeout(() => $("#mfSec")?.scrollIntoView({ block: "start" }), 900); return; }
+      if (d.rrg) { rrgOnly = rrgOnly === d.rrg ? null : d.rrg; return renderSecExtra(); }
       if (d.sidxSort) { const k = d.sidxSort; secIdxSort = secIdxSort.k === k ? { k, dir: -secIdxSort.dir } : { k, dir: k === "name" ? 1 : -1 }; return renderSecExtra(); }
       if (d.stab) { state.secTab = d.stab; return render(); }
       if (d.flow) { state.flowMode = d.flow; return renderSecExtra(); }

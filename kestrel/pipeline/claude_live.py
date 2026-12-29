@@ -121,6 +121,53 @@ def market_check(df, now):
     return {"nifty": round(last, 2), "chg": round(chg, 2), "aboveOpen": last >= op, "paused": chg <= intraday.PAUSE_NIFTY_PCT}
 
 
+# ------------------------------------------------------------------------- sector pulse (intraday)
+def sector_pulse(sidx, data, now):
+    """Today's moves of the NSE sector indices against the Nifty 500, from completed 15-minute bars.
+
+    For each index: change since yesterday's close, that change minus the Nifty 500's (relative), the
+    change over the last hour, where the price sits in today's range, and its rotation quadrant at the
+    last close (from the public sector file). Sorted strongest relative move first."""
+    if not sidx or not sidx.get("rows"):
+        return None
+
+    def today(sym):
+        df = data.get(sym)
+        if df is None or df.empty:
+            return None
+        day = intraday.completed_15m(df[df.index.date == now.date()], now)
+        prev = df[df.index.date < now.date()]
+        if day.empty or prev.empty:
+            return None
+        last, pc = float(day["Close"].iloc[-1]), float(prev["Close"].iloc[-1])
+        hi, lo = float(day["High"].max()), float(day["Low"].min())
+        hour = float(day["Close"].iloc[-5]) if len(day) >= 5 else float(day["Open"].iloc[0])
+        return {"last": last, "chg": (last / pc - 1) * 100, "hour": (last / hour - 1) * 100,
+                "pos": (last - lo) / (hi - lo) if hi > lo else 0.5, "at": (day.index[-1] + pd.Timedelta(minutes=15)).strftime("%H:%M")}
+
+    bench = today(RRG_BENCH) or today("^NSEI")
+    if not bench:
+        return None
+    quad = lambda p: None if not p else ("Leading" if p[0] >= 100 and p[1] >= 100 else "Weakening" if p[0] >= 100
+                                          else "Improving" if p[1] >= 100 else "Lagging")
+    rows = []
+    for r in sidx["rows"]:
+        t = today(r["symbol"])
+        if not t:
+            continue
+        rows.append({"name": r["name"], "symbol": r["symbol"], "last": round(t["last"], 2), "chg": round(t["chg"], 2),
+                     "rel": round(t["chg"] - bench["chg"], 2), "hour": round(t["hour"], 2), "pos": round(t["pos"], 2),
+                     "quad": quad((r.get("rrg") or [None])[-1])})
+    if not rows:
+        return None
+    rows.sort(key=lambda x: -x["rel"])
+    return {"at": bench["at"], "bench": "Nifty 500" if data.get(RRG_BENCH) is not None else "Nifty 50",
+            "benchChg": round(bench["chg"], 2), "rows": rows}
+
+
+RRG_BENCH = "^CRSLDX"
+
+
 # ------------------------------------------------------------------------- per-stock stats
 def daily_from_15m(df):
     return df.resample("1D").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna(subset=["Close"])
@@ -745,10 +792,16 @@ def main():
     with ThreadPoolExecutor(max_workers=8) as ex:
         bars = dict(ex.map(get_bars, need_bars))
 
-    data, market = {}, {}
+    data, market, sidx = {}, {}, None
     if in_hours or positions or open_recs:
         syms = sorted({r["ticker"] + ".NS" for r in fo} | {t + ".NS" for t in swing_t + pos_t + rec_t} | {"^NSEI", "^NSEBANK"}
                       | {v[1] for v in options_live.INDICES.values()})   # index candles: option exits are checked on them
+        if in_hours:
+            try:
+                sidx = src.json("data/IN-sectoridx.json")
+                syms = sorted(set(syms) | {r["symbol"] for r in sidx.get("rows", [])} | {RRG_BENCH})
+            except Exception:
+                sidx = None
         data = intraday.fetch_15m(syms)
         market = market_check(data.get("^NSEI"), now)
         if in_hours and not market and now.time() >= dtime(9, 50) and not a.force:
@@ -758,6 +811,12 @@ def main():
 
     notes = {}
     intra, btst, board = [], [], None
+    pulse = None
+    if live:
+        try:
+            pulse = sector_pulse(sidx, data, now)
+        except Exception as e:
+            print(f"sector pulse failed: {e}", file=sys.stderr)
     if live:
         stats = {r["ticker"]: day_stats(data.get(r["ticker"] + ".NS"), now) for r in fo}
         intra, notes["intraday"] = intraday_picks(fo, stats, now, market, strong)
@@ -847,6 +906,7 @@ def main():
         "journal": [{k: x for k, x in j.items() if k != "checks"} for j in journal],
         "options": opt_section,
         "board": board,
+        "sectorPulse": pulse,
     }
     for c in intra + btst:                                     # check names live in the journal, not the snapshot
         c.pop("checks", None)
