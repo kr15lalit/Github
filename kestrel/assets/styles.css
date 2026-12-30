@@ -1316,3 +1316,20 @@ button.ff-card { cursor: pointer; } button.ff-card:hover { border-color: var(--b
 .ipo .ff-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 4px; } .ipo .ff-tabs .chip { height: 32px; font-size: 13px; }
 .ipo-card .pill { font-size: 11.5px; padding: 2px 8px; line-height: 1.4; white-space: nowrap; } .ipo-card header > .pill, .ipo-card header > .caption { flex: none; }
 .ipo-t thead tr.cols th, .ipo-more table thead tr.cols th { top: 0; }
+.ipo-list { list-style: none; margin: 10px 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.ipo-li + .ipo-li { border-top: 1px solid var(--border); }
+.ipo-li > button, .ipo-li > a { all: unset; box-sizing: border-box; width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 14px 16px; cursor: pointer; color: var(--text); }
+.ipo-li > button:focus-visible, .ipo-li > a:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.ipo-li > button:hover, .ipo-li > a:hover { background: var(--surface-2); }
+.ipo-li .l, .ipo-li .r { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ipo-li .r { align-items: flex-end; text-align: right; flex: none; }
+.ipo-li small { font-size: 12.5px; color: var(--muted); }
+.ipo-li b { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+.ipo-li .l > span, .ipo-li .r > span { font-size: 13.5px; color: var(--text); font-variant-numeric: tabular-nums; }
+.ipo-li i.sme { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--brand); margin-left: 4px; }
+.ipo-li em { font-style: normal; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 4px 9px; border-radius: 6px; }
+.st-open { background: #dcfce7; color: #166534; } .st-closed { background: var(--surface-2); color: var(--muted); } .st-up { background: #e0e7ff; color: #3730a3; }
+.st-gain { background: #dcfce7; color: #166534; text-transform: none !important; } .st-loss { background: #fee2e2; color: #991b1b; text-transform: none !important; }
+.ipo-li.on > button { background: var(--surface-2); }
+.ipo-x { padding: 4px 10px 12px; background: var(--surface-2); } .ipo-x .ipo-card { border-radius: 14px; }
+.ipo-h2 { font-size: 18px; margin: 26px 0 4px; }

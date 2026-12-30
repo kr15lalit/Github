@@ -129,20 +129,63 @@ def history_block(h: pd.DataFrame) -> dict:
     }
 
 
+def closed_awaiting(skip: set, days=12) -> list:
+    """Issues whose bidding has closed but that haven't listed yet (allotment and listing still ahead)."""
+    df = I.past_list()
+    today = pd.Timestamp.now("Asia/Kolkata").tz_localize(None).normalize()
+    df = df[df["securityType"].isin(["Equity", "SME"]) & (df["end"] >= today - pd.Timedelta(days=days))
+            & (df["list"].isna() | (df["list"] > today))]
+    df = df[~df["company"].str.contains(r"\bFPO\b|- FPO", case=False, regex=True) & ~df["symbol"].isin(skip)]
+    out = []
+    for _, r in df.iterrows():
+        sym, sme = str(r["symbol"]), r["securityType"] == "SME"
+        lo, hi = I.band(r["priceRange"])
+        b = (I.detail(sym, "SME") or I.detail(sym, "SM") or {}) if sme else (I.detail(sym, "EQ") or {})
+        if sme and not b.get("totX") and b.get("allBids") and b.get("allIssue"):
+            b["totX"] = b["allBids"] / b["allIssue"]
+        out.append({"symbol": sym, "company": r["company"], "sme": int(sme), "type": r.get("issueType"), "status": "Closed",
+                    "start": r["ipoStartDate"], "end": r["ipoEndDate"], "bandLo": lo, "bandHi": hi,
+                    "listingDate": r["list"].strftime("%Y-%m-%d") if r["list"] == r["list"] else None, **b})
+    return out
+
+
+def phase(c: dict, now: pd.Timestamp) -> str:
+    """open / closed (allotment or listing still ahead) / upcoming, by the dates and the 5 PM bidding close."""
+    today = str(now.date())
+    if (c.get("status") or "").lower() == "closed" or (c.get("end") and (c["end"] < today or (c["end"] == today and now.hour >= 17))):
+        return "closed"
+    if c.get("start") and c["start"] <= today:
+        return "open"
+    return "upcoming"
+
+
 def build(out_dir: Path, history=True):
     if history:
         I.build_history()                      # picks up newly listed issues (a few requests)
     cur = I.current()
     live = save_trail([c for c in cur if (c.get("status") or "").lower() == "active"])
     h = pd.read_csv(I.HIST)
-    cards = [issue_card(c, trail_of(live, c["symbol"])) for c in cur]
+    try:
+        cur += closed_awaiting({c["symbol"] for c in cur})
+    except Exception as e:
+        print(f"closed-issue lookup failed: {e}", flush=True)
+    now = pd.Timestamp.now("Asia/Kolkata")
+    cards = []
+    for c in cur:
+        card = issue_card(c, trail_of(live, c["symbol"]))
+        if c.get("listingDate"):
+            card["listing"] = c["listingDate"]                 # NSE's announced date beats our T+3 estimate
+        card["phase"] = phase(card, now)
+        cards.append(card)
+    rank = {"open": 0, "closed": 1}
+    ongoing = sorted([c for c in cards if c["phase"] != "upcoming"], key=lambda c: (rank[c["phase"]], c.get("end") or ""))
     payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "source": "NSE",
-               "open": [c for c in cards if (c["status"] or "").lower() == "active"],
-               "upcoming": [c for c in cards if (c["status"] or "").lower() != "active"],
+               "ongoing": ongoing, "open": [c for c in ongoing if c["phase"] == "open"],
+               "upcoming": [c for c in cards if c["phase"] == "upcoming"],
                "history": history_block(h)}
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "IN-ipo.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    print(f"IPO: {len(payload['open'])} open, {len(payload['upcoming'])} upcoming, "
+    print(f"IPO: {len(payload['ongoing'])} ongoing ({len(payload['open'])} open), {len(payload['upcoming'])} upcoming, "
           f"{len(payload['history']['recent'])} recently listed", flush=True)
     return payload
 
