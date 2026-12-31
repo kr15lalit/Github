@@ -448,7 +448,17 @@ def positional_picks(cands, bars, data, now, live, market, v, strong, session):
                     opt.update({"status": "eod", "note": "Levels for the next session"})
             else:
                 opt.update({"status": "eod", "note": "Levels unavailable: price history missing"})
-            card = by.setdefault(r["ticker"], {**base_card(r, strong), "mode": "positional", "price": r["price"], "options": []})
+            card = by.get(r["ticker"])
+            if card is None:
+                card = {**base_card(r, strong), "mode": "positional", "price": r["price"], "prevClose": r["price"], "options": []}
+                df = data.get(r["ticker"] + ".NS")
+                if live and df is not None:           # during market hours show the live price, not yesterday's close
+                    day = completed_15m(df[df.index.date == now.date()], now)
+                    if len(day):
+                        last = float(day["Close"].iloc[-1])
+                        card.update({"price": r2(last), "chg": round((last / r["price"] - 1) * 100, 2) if r["price"] else None,
+                                     "priceAt": day.index[-1].strftime("%H:%M")})
+                by[r["ticker"]] = card
             card["options"].append(opt)
     out = []
     for c in by.values():
