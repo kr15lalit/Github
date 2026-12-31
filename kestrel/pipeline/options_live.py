@@ -113,7 +113,8 @@ def payoff(legs, s):
     return v
 
 
-def payoff_stats(legs, spot, iv, t):
+def payoff_stats(legs, spot, iv, t, off=0.0):
+    """off: P&L per share already booked on legs closed earlier (after an adjustment)."""
     ks = sorted({l["strike"] for l in legs})
     lo, hi = min(ks + [spot]) * 0.5, max(ks + [spot]) * 1.5
     grid = sorted(set([lo, hi] + ks + [k + d for k in ks for d in (-1e-6, 1e-6)]))
@@ -124,7 +125,7 @@ def payoff_stats(legs, spot, iv, t):
         for j in range(20):
             pts.append(a + (b - a) * j / 20)
     pts.append(grid[-1])
-    vals = [payoff(legs, p) for p in pts]
+    vals = [payoff(legs, p) + off for p in pts]
     bes = []
     for i in range(1, len(pts)):
         if (vals[i - 1] < 0 <= vals[i]) or (vals[i - 1] >= 0 > vals[i]):
@@ -454,7 +455,61 @@ def pnl_per_share(legs, close_value):
     return opened + close_value
 
 
-def manage_option_trade(p, chains, now, lots_map):
+def _key(l):
+    return (l["side"], l["type"], round(float(l["strike"]), 2))
+
+
+def follow_plan(legs, target, ch, now, why):
+    """Close the legs not in `target`, open those missing, all at this run's mid prices.
+    Returns the exact change and the new leg list, or None if nothing changes or a price is missing."""
+    have = {_key(l): l for l in legs}
+    want = {_key(l): l for l in target}
+    close = [l for k, l in have.items() if k not in want]
+    opn = [l for k, l in want.items() if k not in have]
+    if not close and not opn:
+        return None
+    out_c, out_o, booked, cash = [], [], 0.0, 0.0
+    for l in close:
+        q = quote(ch, float(l["strike"]), l["type"])
+        if not q or not q["mid"]:
+            return None
+        sg = 1 if l["side"] == "sell" else -1
+        booked += (float(l["price"]) - q["mid"]) * l["n"] * sg
+        cash += -q["mid"] * l["n"] * sg
+        out_c.append({"side": l["side"], "type": l["type"], "strike": float(l["strike"]), "lots": l["n"], "price": l["price"], "exit": round(q["mid"], 2)})
+    for l in opn:
+        q = quote(ch, float(l["strike"]), l["type"])
+        if not q or not q["mid"]:
+            return None
+        n = float(l.get("n") or l.get("lots") or 1)
+        sg = 1 if l["side"] == "sell" else -1
+        cash += q["mid"] * n * sg
+        out_o.append({"side": l["side"], "type": l["type"], "strike": float(l["strike"]), "lots": n, "price": round(q["mid"], 2)})
+    keep = [{"side": l["side"], "type": l["type"], "strike": float(l["strike"]), "lots": l["n"], "price": l["price"]}
+            for k, l in have.items() if k in want]
+    return {"why": why, "at": now.strftime("%Y-%m-%d %H:%M"), "close": out_c, "open": out_o,
+            "legs": keep + out_o, "booked": round(booked, 2), "cash": round(cash, 2)}
+
+
+def roll_plan(legs, u, nk, ch, now):
+    """Roll the untested short `u` to strike nk and move its hedge (the bought leg beyond it) by the same distance."""
+    far = (lambda k: k > u["strike"]) if u["type"] == "CE" else (lambda k: k < u["strike"])
+    hedges = sorted([l for l in legs if l["side"] == "buy" and l["type"] == u["type"] and far(l["strike"])],
+                    key=lambda l: abs(l["strike"] - u["strike"]))
+    target = [l for l in legs if l is not u]
+    target.append({**u, "strike": nk})
+    if hedges:
+        h = hedges[0]
+        nh = h["strike"] + (nk - u["strike"])
+        ks = [k for k in ch["rows"] if (quote(ch, k, u["type"]) or {}).get("mid")]
+        if not ks:
+            return None
+        nh = min(ks, key=lambda k: abs(k - nh))
+        target = [l for l in target if l is not h] + [{**h, "strike": nh}]
+    return follow_plan(legs, target, ch, now, f"Roll the untested {u['type']} side from {u['strike']:g} to {nk:g}")
+
+
+def manage_option_trade(p, chains, now, lots_map, twin_legs=None):
     """Alerts for one saved multi-leg position. p: {u, expiry, legs:[{side,type,strike,lots,price}], lotSize}."""
     res = {"id": p["id"], "u": p.get("u")}
     ch = chains.get((p.get("u"), p.get("expiry")))
@@ -472,10 +527,11 @@ def manage_option_trade(p, chains, now, lots_map):
         return {**res, "error": f"No option data for {p.get('u')} {p.get('expiry')} this hour"}
     cv = legs_value(ch, legs)
     ov = overview(ch, now)
-    st = payoff_stats(legs, ch["spot"], ov["atmIV"] / 100, years_to(ch["expiry"], now))
-    opened = sum(l["price"] * l["n"] * (1 if l["side"] == "sell" else -1) for l in legs)
+    booked = float(p.get("booked") or 0)            # ₹/share already locked in on legs closed by an adjustment
+    st = payoff_stats(legs, ch["spot"], ov["atmIV"] / 100, years_to(ch["expiry"], now), booked)
+    opened = float(p["basis"]) if p.get("basis") is not None else sum(l["price"] * l["n"] * (1 if l["side"] == "sell" else -1) for l in legs)
     credit = opened > 0
-    pnl = pnl_per_share(legs, cv) if cv is not None else None
+    pnl = pnl_per_share(legs, cv) + booked if cv is not None else None
     t = years_to(ch["expiry"], now)
     greeks = []
     for l in legs:
@@ -483,7 +539,7 @@ def manage_option_trade(p, chains, now, lots_map):
         greeks.append(bs_delta(ch["spot"], l["strike"], t, ivv, l["type"]))
     net_delta = sum(d * l["n"] * (1 if l["side"] == "buy" else -1) for d, l in zip(greeks, legs))
     dte = (exp_dt(ch["expiry"]) - now).total_seconds() / 86400
-    alerts, state = [], "open"
+    alerts, state, adjust_to = [], "open", None
     mp, ml = st["maxProfit"], st["maxLoss"]
     if pnl is not None:
         if mp > 0 and pnl >= (0.5 if credit else 0.6) * mp:
@@ -513,10 +569,15 @@ def manage_option_trade(p, chains, now, lots_map):
             q = quote(ch, nk, u["type"]) if nk else None
             if nk and q and q["mid"] and nk != u["strike"]:
                 alerts.append(f"Adjust: roll the untested {u['type']} short from {u['strike']:g} to {nk:g} (about ₹{q['mid']:,.2f}), and move its hedge by the same amount.")
+                if adjust_to is None:
+                    adjust_to = roll_plan(legs, u, nk, ch, now)
         if not untested:
             alerts.append("No untested side to roll: exit, or roll the whole spread out to the next expiry for a credit.")
         state = "adjust"
+    if twin_legs and state in ("open", "adjust"):          # the tool's adjusted copy rolled: offer to follow it
+        adjust_to = follow_plan(legs, twin_legs, ch, now, "Follow the tool's adjusted copy") or adjust_to
     return {**res, "spot": round(ch["spot"], 2), "expiry": ch["expiry"], "dte": round(dte, 1), "lot": lot,
+            **({"adjustTo": adjust_to} if adjust_to else {}), **({"booked": round(booked, 2)} if booked else {}),
             "pnl": round(pnl * lot, 0) if pnl is not None and lot else None, "pnlShare": round(pnl, 2) if pnl is not None else None,
             "maxProfit": round(mp * lot, 0) if lot else None, "maxLoss": round(ml * lot, 0) if lot else None,
             "breakevens": st["breakevens"], "delta": round(net_delta, 2), "state": state,
@@ -644,7 +705,19 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
         u, e = p.get("u"), p.get("expiry")
         if u and e:
             get_chain(u, e, u in INDICES)
-    trades = {p["id"]: manage_option_trade(p, chains, now, lots) for p in open_trades}
+    def twin_of(p):                      # the tool's adjusted copy of the same iron condor, if it has rolled since you opened
+        if "iron condor" not in str(p.get("strategy") or "").lower():
+            return None
+        since = str(p.get("adjustedAt") or p.get("entryAt") or "").replace("T", " ")
+        for r in open_recs.values():
+            if r.get("mode") == "opta" and r.get("t") == p.get("u") and r.get("expiry") == p.get("expiry") \
+                    and any(str(a.get("at") or "") >= since for a in r.get("adj") or []):
+                ever = {_key(l) for l in r.get("legsAll") or r.get("legs") or []}
+                mine = {_key({**l, "strike": float(l["strike"])}) for l in p.get("legs") or [] if l.get("strike") not in (None, "")}
+                if mine and mine <= ever:        # only when you hold the same strikes the tool's copy started with
+                    return r.get("legs")
+        return None
+    trades = {p["id"]: manage_option_trade(p, chains, now, lots, twin_of(p)) for p in open_trades}
 
     # ---- journal: new recs + scoring of open ones
     new = {}
