@@ -4,6 +4,9 @@
   "use strict";
   var TURN_MIN = 10 * 1e7; // ₹10 Cr traded in the last session
   var big = function (r) { return r.cap !== "MI"; };
+  var good = function (r) { return big(r) && (r.turnover || 0) >= TURN_MIN; };   // quality filter for scan tiles
+  // breakout structure (fields from the pipeline; older data without them passes)
+  var intact = function (b) { return b.held !== false && b.aboveLow !== false && b.aboveEma !== false && b.clear !== false && (b.range == null || b.range < 25); };
   var rules = {
     pull: {
       label: "Pullbacks",
@@ -12,17 +15,19 @@
     },
     bo: {
       label: "Breakouts",
-      help: "Fresh breakouts that still hold: broke out of a base in the last 20 sessions on 1.5x+ volume, less than 5% above the breakout and not back below it, RS 70+, Stage 2 5+, turnover ₹10 Cr+.",
-      test: function (r) { return big(r) && !!r.bo && (r.rs || 0) >= 70 && r.stage2 >= 5 && r.turnover >= TURN_MIN && (r.bo.vol || 0) >= 1.5 && r.bo.gain >= -1 && r.bo.gain < 5; }
+      help: "Fresh breakouts with the structure intact: broke above a tight base (under 25% deep, resistance from its intraday highs) in the last 20 sessions on 1.5x+ volume; no close back inside the base since, still above the breakout candle's low and the 10- and 20-day averages; less than 5% above the breakout; RS 70+, Stage 2 5+, turnover ₹10 Cr+.",
+      test: function (r) { var b = r.bo; return big(r) && !!b && (r.rs || 0) >= 70 && r.stage2 >= 5 && r.turnover >= TURN_MIN && (b.vol || 0) >= 1.5 && b.gain >= -1 && b.gain < 5 && intact(b); }
     }
   };
   // The five featured scans (Today tiles and Screener chips).
   var scans = [
     { id: "pull", label: "Pullbacks", short: "Strong stocks resting at support", help: rules.pull.help, test: rules.pull.test },
     { id: "bosetup", label: "Breakouts", short: "Fresh breakouts on big volume that still hold", help: rules.bo.help, test: rules.bo.test },
-    { id: "s2lead", label: "Stage 2 leaders", short: "Uptrends (6+ of 7) that beat 80% of stocks", help: "Stage 2 score 6 or 7 and RS rank 80 or more: confirmed uptrends that are also among the market's strongest stocks.", test: function (r) { return r.stage2 >= 6 && (r.rs || 0) >= 80; } },
+    { id: "s2lead", label: "Stage 2 leaders", short: "Uptrends (6+ of 7) that beat 80% of stocks", help: "Stage 2 score 6 or 7 and RS rank 80 or more: confirmed uptrends that are also among the market's strongest stocks. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.stage2 >= 6 && (r.rs || 0) >= 80; } },
     { id: "near52", label: "Near 52-week high", short: "Within 5% of the yearly high", help: "Trading within 5% of the 52-week high. Leaders spend most of their time near their highs.", test: function (r) { return r.from52 != null && r.from52 >= -5; } },
-    { id: "volspike", label: "Volume spikes", short: "Up today on 2x normal volume", help: "Closed higher on at least twice its normal volume: big buyers may be stepping in. Check the chart for a breakout or news.", test: function (r) { return r.volSpike != null && r.volSpike >= 2 && r.chg > 0; } }
+    { id: "volspike", label: "Volume spikes", short: "Up today on 2x normal volume", help: "Closed higher on at least twice its normal volume: big buyers may be stepping in. Check the chart for a breakout or news. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.volSpike != null && r.volSpike >= 2 && r.chg > 0; } },
+    { id: "high52", label: "Fresh 52-week highs", short: "Closed up today at the yearly high", help: "Closed higher today within 0.5% of its 52-week high: new highs are where leaders live. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.from52 != null && r.from52 >= -0.5 && r.chg > 0; } },
+    { id: "tight", label: "Tight ranges", short: "A quiet day inside an uptrend", help: "An inside day or the narrowest range of the last 7 days (NR7) in a stock with a Stage 2 score of 5+: the stock is coiling, and moves often follow. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.stage2 >= 5 && (r.pat || []).some(function (p) { return p === "nr7" || p === "inside_bar"; }); } }
   ];
   function mood(breadth) {
     var B = {}; (breadth || []).forEach(function (b) { B[b.key] = b; });
@@ -31,6 +36,8 @@
     if ((e200.value < 40 && e200.delta < 0) || (e200.value < 50 && e200.delta < 0 && e20.delta < 0)) return "red";
     return "yellow";
   }
+  // The Today banner's mood: from the pipeline (Nifty 500 breadth, Nifty trend, VIX, 2-day rule) when present.
+  function moodOf(d) { return d && d.mood && d.mood.mood ? d.mood.mood : mood(d && (d.breadth500 || d.breadth)); }
   function sectors(rows) {
     var by = {};
     rows.forEach(function (r) { (by[r.sector] = by[r.sector] || []).push(r); });
@@ -107,11 +114,11 @@
       (r.rs || 0) >= 80 && h[3] != null && h[0] != null && h[3] >= h[0],
       r.from52 >= -15, r.from20 >= 0 && r.from20 <= 5,
       r.rsi >= 50 && r.rsi <= 65 && r.rsiAboveMA,
-      kind === "bo" ? (r.bo && r.bo.vol || 0) >= 1.5 : (r.volSpike == null || r.volSpike <= 1.3),
+      kind === "bo" ? !!r.bo && (r.bo.dry == null || r.bo.dry <= 0.8) : (r.volSpike == null || r.volSpike <= 1.3),   // quiet volume after a breakout or into a pullback
       ed == null || ed < 0 || ed > 14
     ];
     return checks.filter(Boolean).length;
   }
   window.Kestrel = window.Kestrel || {};
-  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, mood: mood, sectors: sectors, strongSet: strongSet, checklist: checklist, plain: plain, score: score, earnDays: earnDays };
+  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, mood: mood, moodOf: moodOf, sectors: sectors, strongSet: strongSet, checklist: checklist, plain: plain, score: score, earnDays: earnDays };
 })();
