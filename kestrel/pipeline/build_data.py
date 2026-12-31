@@ -329,6 +329,15 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
                   # volume dry-up: average volume since the breakout ÷ breakout-day volume (None = fresh)
                   "dry": rnd(after.mean() / v.iloc[i], 2) if len(after) and v.iloc[i] else None,
                   "date": c.index[i].strftime("%Y-%m-%d")}
+            # structure checks: resistance from the base's intraday highs, and how the breakout has held since
+            lvl, low_b = float(h.iloc[i - 40:i].max()), float(l.iloc[i - 40:i].min())
+            since = c.iloc[i + 1:]
+            bo.update({"level": rnd(lvl, 2), "range": rnd((lvl - low_b) / lvl * 100) if lvl else None,
+                       "clear": bool(c.iloc[i] > lvl),                                  # closed above the wicks too
+                       "held": bool(since.empty or float(since.min()) >= lvl * 0.99),    # no close back inside the base
+                       "low": rnd(float(l.iloc[i]), 2),
+                       "aboveLow": bool(price >= float(l.iloc[i])),
+                       "aboveEma": bool(price > e10.iloc[-1] and price > e20.iloc[-1])})
             break
 
     e200_prev = e200.iloc[-21] if len(e200) > 21 else e200.iloc[0]
@@ -474,6 +483,7 @@ def compute_stock(meta: dict, df: pd.DataFrame, daily: pd.DataFrame, tf: str, ea
         "e100Slope": e100_slope, "emaUp": ema_up, "mTight": m_tight, "eHist": e_hist,
         "pat": candle_patterns(o, h, l, c),
         "flag": breakout_hold(o, c, v, price, hi52, [e10.iloc[-1], e20.iloc[-1], e50.iloc[-1]], d_pp, w_pp),
+        "s5": [rnd(float(x), 2) for x in c.iloc[-6:]],   # last 6 closes: the 5-day line on Today's lists
         "_close": c,  # removed before writing
     }
 
@@ -493,7 +503,7 @@ def rank_rs(rows, weekly):
         r["rs"] = r["rsHist"][3]
 
 
-def breadth(frames: dict[str, pd.DataFrame], weekly: bool):
+def breadth(frames: dict[str, pd.DataFrame], weekly: bool, raw=False):
     C = pd.DataFrame({t: f["Close"] for t, f in frames.items()}).sort_index()
     H = pd.DataFrame({t: f["High"] for t, f in frames.items()}).reindex(C.index)
     L = pd.DataFrame({t: f["Low"] for t, f in frames.items()}).reindex(C.index)
@@ -520,6 +530,8 @@ def breadth(frames: dict[str, pd.DataFrame], weekly: bool):
         "hi52": share(C >= hi52 * 0.95),
         "bo": share(recent_bo),
     }
+    if raw:
+        return series
     meta = [
         ("ad", "Advance / decline", "(Advancers − decliners) ÷ total stocks in the universe."),
         ("e20", "Above 20 EMA", "Share of stocks closing above their 20-period EMA."),
@@ -854,6 +866,96 @@ def write_charts(market: str, universe, sym, daily, out_dir: Path):
     print(f"[{market}] wrote {n} chart files → {folder}", flush=True)
 
 
+REPO = Path(__file__).resolve().parents[2]   # the repository (archive/ lives here)
+NIFTY500 = {"Nifty 50", "Next 50", "Midcap 150", "Smallcap 250"}
+TURN_Q = 10 * 1e7          # ₹10 Cr: the quality filter for Today's scan tiles
+
+
+def mood_raw(e20, e200, d20, d200, nifty_up, vix_spike):
+    """Green / yellow / red from Nifty 500 breadth, Nifty vs its 50-day EMA and India VIX (same rule as the site text)."""
+    if e200 >= 50 and d200 >= 0 and d20 >= 0 and nifty_up and not vix_spike:
+        return "green"
+    if (e200 < 40 and d200 < 0) or (e200 < 50 and d200 < 0 and d20 < 0):
+        return "red"
+    return "yellow"
+
+
+def market_mood(series, nifty_close, days=60):
+    """The Today banner: a daily mood that changes only after 2 sessions in a row agree, with the date it began."""
+    e20, e200 = series["e20"].dropna(), series["e200"].dropna()
+    vix = None
+    try:
+        vd = download_ohlcv(["^INDIAVIX"], period="1y").get("^INDIAVIX")
+        vix = vd["Close"] if vd is not None else None
+    except Exception as e:
+        print(f"  ! India VIX: {e}", file=sys.stderr)
+    nc = nifty_close.copy() if nifty_close is not None else None
+    if nc is not None:
+        nc.index = nc.index.tz_localize(None) if getattr(nc.index, "tz", None) else nc.index
+    e50 = ema(nc, 50) if nc is not None else None
+    if vix is not None:
+        vix.index = vix.index.tz_localize(None) if getattr(vix.index, "tz", None) else vix.index
+    dates = list(e200.index[-days:])
+    hist, cur, since, run = [], None, None, []
+    for d in dates:
+        i = e200.index.get_loc(d)
+        if i < 5:
+            continue
+        v20, v200 = float(e20.loc[d]), float(e200.loc[d])
+        d20, d200 = v20 - float(e20.iloc[i - 5]), v200 - float(e200.iloc[i - 5])
+        dn = d.tz_localize(None) if getattr(d, "tzinfo", None) else d
+        up = True
+        if nc is not None:
+            sub = nc[nc.index <= dn]
+            up = bool(len(sub) and float(sub.iloc[-1]) > float(e50[e50.index <= dn].iloc[-1]))
+        vx, spike = None, False
+        if vix is not None:
+            vs = vix[vix.index <= dn]
+            if len(vs) >= 21:
+                vx = float(vs.iloc[-1])
+                spike = vx >= 1.2 * float(vs.iloc[-21:-1].median()) or vx >= 22
+        r = mood_raw(v20, v200, d20, d200, up, spike)
+        run = run + [r] if run and run[-1] == r else [r]
+        if cur is None:
+            cur, since = r, d
+        elif r != cur and len(run) >= 2:
+            cur, since = r, dates[dates.index(d) - 1]
+        hist.append({"date": d.strftime("%Y-%m-%d"), "raw": r, "mood": cur,
+                     "e20": rnd(v20), "e200": rnd(v200), "d20": rnd(d20), "d200": rnd(d200), "niftyUp": up,
+                     "vix": rnd(vx, 2) if vx is not None else None, "vixSpike": spike})
+    last = hist[-1]
+    return {"mood": last["mood"], "since": since.strftime("%Y-%m-%d"), "raw": last["raw"], "now": last,
+            "history": [{"date": h["date"], "mood": h["mood"]} for h in hist[-20:]]}
+
+
+SCAN_RULES = {   # Today's scan tiles (the same tests as assets/rules.js), all with the quality filter
+    "s2lead": lambda r: r["stage2"] >= 6 and (r.get("rs") or 0) >= 80,
+    "volspike": lambda r: r.get("volSpike") is not None and r["volSpike"] >= 2 and (r.get("chg") or 0) > 0,
+    "high52": lambda r: r.get("from52") is not None and r["from52"] >= -0.5 and (r.get("chg") or 0) > 0,
+    "tight": lambda r: r["stage2"] >= 5 and bool({"nr7", "inside_bar"} & set(r.get("pat") or [])),
+}
+
+
+def scan_counts(rows, session, out_dir, back=5):
+    """Today's scan tile counts, and the same counts from the archived data `back` sessions earlier."""
+    q = lambda r: r.get("cap") != "MI" and (r.get("turnover") or 0) >= TURN_Q
+    now = {k: sum(1 for r in rows if q(r) and f(r)) for k, f in SCAN_RULES.items()}
+    out = {k: {"n": n} for k, n in now.items()}
+    arch = REPO / "archive" / "market"
+    days = sorted(p.name for p in arch.iterdir() if p.is_dir() and p.name < session.strftime("%Y-%m-%d")) if arch.exists() else []
+    if len(days) >= back:
+        f = arch / days[-back] / "IN-daily.json.gz"
+        if f.exists():
+            import gzip
+            old = json.loads(gzip.decompress(f.read_bytes()))["rows"]
+            for k, fn in SCAN_RULES.items():
+                try:
+                    out[k].update({"prev": sum(1 for r in old if q(r) and fn(r)), "prevDate": days[-back]})
+                except Exception:
+                    pass
+    return out
+
+
 def build_market(market: str, with_earnings: bool, out_dir: Path):
     cfg = MARKETS[market]
     universe = read_universe(cfg["universe"])
@@ -924,6 +1026,15 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
             if len(sub) >= 20:
                 caps[cap] = {b["key"]: {"value": b["value"], "delta": b["delta"], "history": b["history"]} for b in breadth(sub, weekly)}
         payload["breadthByCap"] = caps
+        if market == "IN" and not weekly:
+            idx_of = {r["ticker"]: r.get("idx") for r in rows}
+            n500 = {t: f for t, f in frames.items() if idx_of.get(t) in NIFTY500}
+            if len(n500) >= 300:
+                payload["breadth500"] = breadth(n500, weekly)
+                try:
+                    payload["mood"] = market_mood(breadth(n500, weekly, raw=True), bench_close)
+                except Exception as e:
+                    print(f"  ! market mood: {e}", file=sys.stderr)
         if not weekly:
             write_closes(market, frames, out_dir)
             sector_flows(market, frames, sector_of, out_dir)
@@ -931,6 +1042,11 @@ def build_market(market: str, with_earnings: bool, out_dir: Path):
         for r in rows:
             if r["ticker"] in prov_tickers:
                 r["volSpike"] = None  # hourly volume undercounts the day; don't show a misleading ratio
+        if market == "IN" and not weekly:   # after the provisional fix-up, so counts match what the site shows
+            try:
+                payload["scans"] = scan_counts(rows, session, out_dir)
+            except Exception as e:
+                print(f"  ! scan counts: {e}", file=sys.stderr)
         prov = len(prov_tickers)
         if prov:  # latest session partly built from hourly data; the site shows a "provisional" badge
             payload["provisional"] = {"date": session.strftime("%Y-%m-%d"), "stocks": prov}

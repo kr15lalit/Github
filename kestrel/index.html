@@ -49,8 +49,9 @@
     </div>
     <div class="t-col">
       <section class="t-sec" aria-labelledby="brH">
-        <div class="t-h"><h2 id="brH">Market breadth</h2><a href="screener.html?open=health">History</a></div>
+        <div class="t-h"><h2 id="brH">Market breadth</h2><span class="t-scope" id="brScope"></span></div>
         <div class="bstats" id="breadth"></div>
+        <div class="t-panel" id="brPanel" hidden></div>
       </section>
       <section class="t-sec" aria-labelledby="secH">
         <div class="t-h"><h2 id="secH">Strongest sectors</h2><a href="screener.html?view=sectors">All sectors</a></div>
@@ -63,6 +64,7 @@
       <div class="scan-grid" id="scans"></div>
     </section>
   </main>
+  <div class="modal-back" id="tModal" hidden><div class="modal xl" role="dialog" aria-modal="true" aria-labelledby="tModalTitle" id="tModalBox"></div></div>
   <footer class="k-foot">
     <span><b>Not SEBI registered.</b> Kestrel is not registered with SEBI as a research analyst or investment adviser. It is an educational screening tool: stocks shown match fixed rules and are not recommendations to buy, sell or hold. End-of-day data, which can be wrong. Do your own research and consult a SEBI-registered adviser before investing.</span>
     <nav><a href="learn.html">Learn</a><a href="guide.html">Full reference</a><a href="screener.html?open=feedback">Feedback</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
@@ -72,114 +74,8 @@
   <script src="assets/data.js"></script>
   <script src="assets/rules.js"></script>
   <script src="assets/shell.js"></script>
-  <script>
-  (async function () {
-    "use strict";
-    const D = Kestrel.data, K = Kestrel.rules, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
-    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    const nf = (n, d = 1) => Number(n).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
-    const sg = (n, d = 1) => (n > 0 ? "+" : n < 0 ? "−" : "") + nf(Math.abs(n), d) + "%";
-    const pc = (n) => n >= 0 ? "pos-t" : "neg-t";
-    let d;
-    try { d = await D.load("IN", "daily"); }
-    catch (e) { $("#verdict").innerHTML = "<p>Couldn't load market data. Please refresh the page.</p>"; return; }
-    const B = Object.fromEntries(d.breadth.map((b) => [b.key, b]));
-    const asOf = D.asOf(d);
-    $("#kDate").hidden = false; $("#kDate").textContent = "Close of " + d.session.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + (d.provisional ? " · provisional" : "");
-    $("#kDate").title = asOf.close + (asOf.updated ? " · " + asOf.updated : "");
-
-    // ---- what this page is based on: the last close, never live prices ----
-    const ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
-    const istDay = ist.toISOString().slice(0, 10), mins = ist.getHours() * 60 + ist.getMinutes(), wk = ist.getDay() > 0 && ist.getDay() < 6;
-    const sessISO = D.fmtISO ? D.fmtISO(d.session) : d.session.toISOString().slice(0, 10);
-    const closeLbl = d.session.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-    const nextUpd = wk && sessISO < istDay ? (mins < 16 * 60 + 45 ? "next update after 4:45 PM today" : "today's update is due shortly") : "next update after 4:45 PM on the next trading day";
-    const open = wk && sessISO < istDay && mins >= 9 * 60 + 15 && mins <= 15 * 60 + 30;
-    const basis = `<p class="t-basis">Today's plan · based on the ${closeLbl} close · ${nextUpd}</p>`;
-    if (open) {
-      const bn = document.createElement("div"); bn.className = "t-open"; bn.setAttribute("role", "note");
-      bn.innerHTML = `<b>Market is open.</b> Prices here are from the ${esc(closeLbl)} close; check the live price in your broker app before you act.`;
-      $("#verdict").before(bn);
-    }
-
-    // ---- market verdict ----
-    const mood = K.mood(d.breadth), e20 = B.e20, e200 = B.e200;
-    const nifty = (d.indices || [])[0];
-    const ICON = { red: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>', yellow: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>', green: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>' };
-    const fall = e20.delta < 0 ? "falling" : "rising";
-    const TXT = {
-      red: ["Weak market: be careful", `Only ${nf(e20.value)}% of stocks are above their 20-day average and breadth is ${fall}. New swing trades are risky: trade small, or wait.`],
-      yellow: ["Mixed market: be selective", `${nf(e200.value)}% of stocks are in long-term uptrends. Trade smaller and stick to the strongest stocks in the strongest sectors.`],
-      green: ["Healthy market: good for swing trades", `${nf(e200.value)}% of stocks are in long-term uptrends and breadth is improving. Good setups can be acted on normally.`],
-    };
-    $("#verdict").className = "verdict " + mood;
-    $("#verdict").innerHTML = `${basis}<div class="vh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[mood]}</svg><h1>${TXT[mood][0]}</h1></div>
-      <p>${TXT[mood][1]}</p>
-      <div class="vstats">
-        <div><span>Above 20-day</span><b class="${e20.value >= 50 ? "pos-t" : "neg-t"}">${nf(e20.value)}%</b></div>
-        <div><span>Above 200-day</span><b class="${e200.value >= 50 ? "pos-t" : "neg-t"}">${nf(e200.value)}%</b></div>
-        ${nifty ? `<div><span>${esc(nifty.name)}</span><b class="${pc(nifty.chg)}">${sg(nifty.chg, 2)}</b></div>` : ""}
-      </div>`;
-
-    // ---- indices ----
-    const IXK = { "^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY", "^CNX100": "NIFTY100", "^NSEMDCP50": "MIDCAP50" };
-    const IXN = { "Nifty 50": "NIFTY", "Nifty Bank": "BANKNIFTY", "Nifty 100": "NIFTY100", "Nifty Midcap 50": "MIDCAP50" };
-    $("#idx").innerHTML = (d.indices || []).map((x) => { const k = IXK[x.symbol] || IXN[x.name];
-      return `<a href="screener.html${k ? "?index=" + k : ""}" title="Open the ${esc(x.name)} chart"><span>${esc(x.name)}</span><b>${nf(x.value, 0)}</b><small class="${pc(x.chg)}">${sg(x.chg, 2)}</small></a>`; }).join("");
-
-    // ---- breadth ----
-    const spark = (h, c) => { const v = h.slice(-40), lo = Math.min(...v), hi = Math.max(...v), sp = hi - lo || 1;
-      return `<svg viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${v.map((x, i) => `${(i / (v.length - 1) * 150).toFixed(1)},${(26 - (x - lo) / sp * 24).toFixed(1)}`).join(" ")}" fill="none" stroke="${c}" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`; };
-    const NAMES = { e20: "Above 20-day average", e200: "Above 200-day average", ad: "Advance / decline", hi52: "Near 52-week high" };
-    $("#breadth").innerHTML = ["e20", "e200", "ad", "hi52"].filter((k) => B[k]).map((k) => { const b = B[k], c = b.delta >= 0 ? "var(--pos)" : "var(--neg)";
-      return `<a class="bstat" href="screener.html?open=health" title="${esc(b.help || b.label)}"><span>${NAMES[k]}</span><b class="${b.delta >= 0 ? "pos-t" : "neg-t"}">${k === "ad" && b.value > 0 ? "+" : ""}${nf(b.value)}%</b><small>${b.delta >= 0 ? "+" : "−"}${nf(Math.abs(b.delta))} pts in 5 days</small>${spark(b.history, c)}</a>`; }).join("");
-
-    // ---- sectors ----
-    const secs = K.sectors(d.rows), strong = K.strongSet(secs);
-    const secLink = (name) => "screener.html#" + encodeURIComponent(JSON.stringify({ m: "IN", t: "daily", v: "stocks", c: [], s: name, p: [], f: {}, o: { key: "rs", dir: -1 } }));
-    $("#secs").innerHTML = secs.slice(0, 5).map((s) => `<a href="${secLink(s.name)}"><span class="sn">${esc(s.name)}</span><span class="bar"><i style="width:${Math.max(4, Math.min(100, s.rsAvg)).toFixed(0)}%"></i></span><span class="rs">RS ${s.rsAvg.toFixed(0)}</span></a>`).join("");
-
-    // ---- setups ----
-    const cands = {}, counts = {};
-    for (const kind of ["pull", "bo"]) {
-      cands[kind] = d.rows.filter(K.rules[kind].test).map((r) => ({ r, n: K.score(r, kind, mood, strong, d.session) })).sort((a, b) => b.n - a.n || (b.r.rs || 0) - (a.r.rs || 0));
-      counts[kind] = cands[kind].length;
-    }
-    $("#nPull").textContent = counts.pull; $("#nBo").textContent = counts.bo;
-    const CAP = { LC: "Large cap", MC: "Mid cap", SC: "Small cap", MI: "Micro cap" };
-    function why(r, kind) {
-      const ed = K.earnDays(r, d.session), bits = [];
-      if (kind === "bo" && r.bo) bits.push(`Broke out ${r.bo.ago} session${r.bo.ago === 1 ? "" : "s"} ago on ${nf(r.bo.vol)}x volume, now ${sg(r.bo.gain)} from the breakout`);
-      else bits.push(`${r.from20 >= 0 ? nf(r.from20) + "% above" : nf(-r.from20) + "% below"} its 20-day average in a Stage 2 uptrend`);
-      bits.push(r.from52 >= -0.5 ? "at its 52-week high" : `${nf(-r.from52)}% below its 52-week high`);
-      if (strong.has(r.sector)) bits.push("in one of today's strongest sectors");
-      return bits.join(", ") + "." + (ed != null && ed >= 0 && ed <= 14 ? "" : "");
-    }
-    let tab = "pull";
-    function render() {
-      $$("[data-tab]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
-      $("#allLink").href = "screener.html?preset=" + (tab === "pull" ? "pull" : "bosetup");
-      $("#allLink").textContent = `See all ${counts[tab]} in the Screener`;
-      $("#setSub").textContent = (tab === "pull" ? "Strong stocks pulling back towards support." : "Stocks that just broke out of a base on big volume.") + (mood === "red" ? " Shown with a warning: the market is weak, so most setups fail more often." : mood === "yellow" ? " The market is mixed, so be choosy." : "");
-      const list = cands[tab].slice(0, 6);
-      $("#setups").innerHTML = list.length ? list.map(({ r, n }) => { const ed = K.earnDays(r, d.session);
-        return `<a class="setup" href="screener.html?stock=${encodeURIComponent(r.ticker)}">
-          <div class="r1"><div class="id"><div class="tk">${esc(r.ticker)}</div><div class="nm">${esc(r.name)} · ${esc(r.sector)}</div></div>
-          <div class="px">₹${nf(r.price, 1)}<small class="${pc(r.chg)}">${sg(r.chg)}</small></div></div>
-          <div class="tags"><span class="ktag k">${tab === "pull" ? "Pullback" : "Breakout"}</span><span class="ktag">Passes ${n} of 9</span><span class="ktag">RS ${r.rs ?? "--"}</span><span class="ktag">${CAP[r.cap] || ""}</span>${ed != null && ed >= 0 && ed <= 14 ? `<span class="ktag w">Results in ${ed} day${ed === 1 ? "" : "s"}</span>` : ""}</div>
-          <div class="why">${esc(why(r, tab))}</div></a>`; }).join("")
-        : `<div class="t-empty">No stock passes the ${tab === "pull" ? "pullback" : "breakout"} rules today. That's useful too: waiting is a position.</div>`;
-    }
-    document.addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; render(); } });
-    render();
-
-    // The private laptop copy (pipeline/private_live.py) keeps the old Cheat Filter with levels.
-    fetch("data/private.json", { cache: "no-store" }).then((r) => { if (r.ok) $("#setSub").insertAdjacentHTML("afterend", '<a class="kchip" href="cheat.html" style="justify-self:start">Private copy: open levels and intraday checks</a>'); }).catch(() => {});
-
-    // ---- scan tiles ----
-    $("#scans").innerHTML = K.scans.map((s) => `<a href="screener.html?preset=${s.id}"><b>${d.rows.filter(s.test).length.toLocaleString("en-IN")}</b><span>${esc(s.label)}</span><small>${esc(s.short)}</small></a>`).join("");
-  })();
-  </script>
+  <script src="assets/chart.js"></script>
+  <script src="assets/today.js"></script>
   <script src="assets/theme.js"></script>
 </body>
 </html>
