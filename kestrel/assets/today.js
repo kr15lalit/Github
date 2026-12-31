@@ -7,7 +7,6 @@
   const nf = (n, d = 1) => Number(n).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
   const sg = (n, d = 1) => (n > 0 ? "+" : n < 0 ? "−" : "") + nf(Math.abs(n), d) + "%";
   const pc = (n) => n >= 0 ? "pos-t" : "neg-t";
-  const dShort = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   const N500 = new Set(["Nifty 50", "Next 50", "Midcap 150", "Smallcap 250"]);
   const LIST_TURN = 5 * 1e7; // ₹5 Cr: the quality floor for the breadth lists
 
@@ -43,35 +42,9 @@
     yellow: ["Mixed market: be selective", `${nf(e200v)}% of Nifty 500 stocks are in long-term uptrends. Trade smaller and stick to the strongest stocks in the strongest sectors.`],
     green: ["Healthy market: good for swing trades", `${nf(e200v)}% of Nifty 500 stocks are in long-term uptrends, breadth is improving and the Nifty is above its 50-day average. Good setups can be acted on normally.`],
   };
-  const NAME = { red: "Red", yellow: "Amber", green: "Green" };
-  function whatChanges() {
-    if (!M) return "";
-    const two = " for 2 sessions in a row";
-    if (mood === "green") {
-      const w = [];
-      if (M.e200 < 55) w.push("fewer than 50% of Nifty 500 stocks stay above their 200-day average");
-      w.push("the Nifty closes below its 50-day average");
-      w.push("India VIX jumps");
-      return `Turns amber if ${w.slice(0, 2).join(" or ")}${two}.`;
-    }
-    if (mood === "yellow") {
-      const need = [];
-      if (M.e200 < 50) need.push(`over 50% of Nifty 500 stocks get back above their 200-day average (now ${nf(M.e200)}%)`);
-      if (M.d200 < 0 || M.d20 < 0) need.push("the share above their 20- and 200-day averages rises over the week");
-      if (!M.niftyUp) need.push("the Nifty closes above its 50-day average");
-      if (M.vixSpike) need.push("India VIX calms down");
-      return need.length ? `Turns green if ${need.slice(0, 2).join(" and ")}${two}.` : `Turns green if today's readings hold${two}.`;
-    }
-    const need = [];
-    if (M.d200 < 0) need.push("the share of stocks above their 200-day average stops falling");
-    if (M.e200 < 40) need.push(`it climbs back above 40% (now ${nf(M.e200)}%)`);
-    return need.length ? `Turns amber once ${need.slice(0, 2).join(" and ")}${two}.` : `Turns amber if today's readings hold${two}.`;
-  }
-  const since = d.mood && d.mood.since ? `<span class="v-since">${NAME[mood]} since ${dShort(d.mood.since)}</span>` : "";
-  const chg = whatChanges();
   $("#verdict").className = "verdict " + mood;
-  $("#verdict").innerHTML = `${basis}<div class="vh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[mood]}</svg><h1>${TXT[mood][0]}</h1>${since}</div>
-    <p>${TXT[mood][1]}</p>${chg ? `<p class="v-next">${esc(chg)}</p>` : ""}`;
+  $("#verdict").innerHTML = `${basis}<div class="vh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[mood]}</svg><h1>${TXT[mood][0]}</h1></div>
+    <p>${TXT[mood][1]}</p>`;
 
   // ---- 5-day line ----
   const spark5 = (v, up) => {
@@ -91,7 +64,7 @@
     return `<svg viewBox="0 0 150 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${v.map((x, i) => `${(i / (v.length - 1) * 150).toFixed(1)},${(26 - (x - lo) / sp * 24).toFixed(1)}`).join(" ")}" fill="none" stroke="${c}" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`; };
   const BKEYS = ["e20", "e200", "ad", "hi52"].filter((k) => B[k]);
   $("#breadth").innerHTML = BKEYS.map((k) => { const b = B[k], c = b.delta >= 0 ? "var(--pos)" : "var(--neg)";
-    return `<button type="button" class="bstat" data-bkey="${k}" aria-expanded="false" aria-controls="brPanel"><span>${NAMES[k]}</span><b class="${b.delta >= 0 ? "pos-t" : "neg-t"}">${k === "ad" && b.value > 0 ? "+" : ""}${nf(b.value)}%</b><small>${b.delta >= 0 ? "+" : "−"}${nf(Math.abs(b.delta))} pts in 5 days</small>${spark(b.history, c)}</button>`; }).join("");
+    return `<button type="button" class="bstat" data-bkey="${k}" aria-haspopup="dialog"><span>${NAMES[k]}</span><b class="${b.delta >= 0 ? "pos-t" : "neg-t"}">${k === "ad" && b.value > 0 ? "+" : ""}${nf(b.value)}%</b><small>${b.delta >= 0 ? "+" : "−"}${nf(Math.abs(b.delta))} pts in 5 days</small>${spark(b.history, c)}</button>`; }).join("");
   $("#brScope").textContent = d.breadth500 ? "Nifty 500 stocks" : "All stocks";
 
   const pool = d.rows.filter((r) => N500.has(r.idx) && (r.turnover || 0) >= LIST_TURN && Math.abs(r.chg || 0) < 20); // ±20%+ in a day is usually a split or bonus
@@ -105,10 +78,10 @@
       return [["Top gainers", pool.filter((r) => r.chg > 0).sort((a, b) => b.chg - a.chg).slice(0, 5), vol],
               ["Top losers", pool.filter((r) => r.chg < 0).sort((a, b) => a.chg - b.chg).slice(0, 5), vol]]; },
   };
-  const rowBtn = (r, metric) => `<button type="button" class="t-row" data-stock="${esc(r.ticker)}"><span class="id"><b>${esc(r.ticker)}</b><small>${esc(r.name)}</small></span>${spark5(r.s5, up5(r))}<span class="px"><b>₹${nf(r.price, r.price >= 1000 ? 0 : 1)}</b><small class="${pc(r.chg)}">${sg(r.chg)}</small></span><span class="mt">${esc(metric(r))}</span></button>`;
+  const rowBtn = (r, metric, key) => `<button type="button" class="t-row" data-stock="${esc(r.ticker)}" data-from="${key}"><span class="id"><b>${esc(r.ticker)}</b><small>${esc(r.name)}</small></span>${spark5(r.s5, up5(r))}<span class="px"><b>₹${nf(r.price, r.price >= 1000 ? 0 : 1)}</b><small class="${pc(r.chg)}">${sg(r.chg)}</small></span><span class="mt">${esc(metric(r))}</span></button>`;
   function histChart(b, key) {
     const h = b.history || [], n = h.length; if (n < 2) return "";
-    const W = 420, H = 130, P = { l: 4, r: 38, t: 8, b: 18 }, ref = key === "ad" ? 0 : 50;
+    const W = Math.round(Math.max(300, Math.min(820, window.innerWidth - 64))), H = W < 500 ? 150 : 200, P = { l: 4, r: 38, t: 8, b: 18 }, ref = key === "ad" ? 0 : 50; // drawn at screen size so text stays readable
     let lo = Math.min(ref, ...h), hi = Math.max(ref, ...h); const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
     const x = (i) => P.l + i / (n - 1) * (W - P.l - P.r), y = (v) => P.t + (1 - (v - lo) / (hi - lo)) * (H - P.t - P.b);
     const c = b.delta >= 0 ? "var(--pos)" : "var(--neg)";
@@ -118,16 +91,18 @@
       <polyline points="${h.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke"/>
       <text x="${P.l}" y="${H - 4}">${n} sessions ago</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end">latest</text></svg>`;
   }
-  let openKey = null;
+  let backKey = null;   // breadth list to return to from a stock chart
   function showBreadth(key) {
-    const panel = $("#brPanel");
-    openKey = openKey === key ? null : key;
-    $$("[data-bkey]").forEach((x) => x.setAttribute("aria-expanded", String(x.dataset.bkey === openKey)));
-    if (!openKey) { panel.hidden = true; panel.innerHTML = ""; return; }
     const b = B[key], groups = LISTS[key]();
-    panel.innerHTML = `<div class="t-ph"><b>${NAMES[key]}</b><button type="button" class="btn icon ghost" data-bclose aria-label="Close">✕</button></div>${histChart(b, key)}
-      ${groups.map(([title, list, metric]) => `${title ? `<h3 class="t-gh">${title}</h3>` : ""}<div class="t-list">${list.length ? list.map((r) => rowBtn(r, metric)).join("") : `<p class="t-note">No stocks right now.</p>`}</div>`).join("")}`;
-    panel.hidden = false;
+    if ($("#tModal").hidden) lastFocus = document.activeElement;
+    destroy(); cur = null; backKey = null;
+    $("#tModalBox").innerHTML = `<div class="modal-head"><div><h3 id="tModalTitle">${NAMES[key]} <span class="${pc(b.delta)}" style="font-weight:800;margin-left:8px">${key === "ad" && b.value > 0 ? "+" : ""}${nf(b.value)}%</span></h3><p>${d.breadth500 ? "Nifty 500 stocks" : "All stocks"} · ${b.delta >= 0 ? "+" : "−"}${nf(Math.abs(b.delta))} pts in 5 days · close of ${closeLbl}</p></div><button type="button" class="btn icon ghost" data-tclose aria-label="Close">✕</button></div>
+      <div class="modal-body t-bbody">${histChart(b, key)}
+      ${groups.map(([title, list, metric]) => `${title ? `<h3 class="t-gh">${title}</h3>` : ""}<div class="t-list">${list.length ? list.map((r) => rowBtn(r, metric, key)).join("") : `<p class="t-note">No stocks right now.</p>`}</div>`).join("")}
+      <p class="t-note">Nifty 500 stocks with ₹5 Cr+ traded, ranked by relative strength. Tap a stock for its chart.</p></div>
+      <div class="modal-foot"><button type="button" class="btn" data-tclose>Close</button></div>`;
+    $("#tModal").hidden = false; document.body.classList.add("t-noscroll");
+    setTimeout(() => $("#tModalBox [data-tclose]").focus(), 0);
   }
 
   // ---- strongest sectors: NSE sector indices, ranked against the Nifty 500 over 3 months ----
@@ -212,9 +187,10 @@
       <div class="h"><b>Swing checklist</b><span class="v ${pl.tone}">Passes ${c.n} of ${c.of}</span></div><ul>${c.items.map((x) => `<li class="${x.warn ? "wn" : x.ok ? "ok" : "no"}"><i aria-hidden="true">${x.warn ? "!" : x.ok ? "✓" : "✕"}</i><span>${esc(x.t)}</span><small>${esc(x.v)}</small></li>`).join("")}</ul></section>`;
   }
   function openPanel(o) {
-    lastFocus = document.activeElement; cur = o; tf = "daily";
+    if ($("#tModal").hidden) lastFocus = document.activeElement;
+    cur = o; tf = "daily"; backKey = o.back || null;
     const m = $("#tModal"), box = $("#tModalBox");
-    box.innerHTML = `<div class="modal-head"><div><h3 id="tModalTitle">${esc(o.title)} <span style="font-weight:800;margin-left:8px">${o.price}</span> <span class="${pc(o.chg)}" style="font-weight:600">${sg(o.chg, 2)}</span></h3><p>${esc(o.sub)}</p></div><button type="button" class="btn icon ghost" data-tclose aria-label="Close">✕</button></div>
+    box.innerHTML = `<div class="modal-head">${backKey ? `<button type="button" class="btn ghost t-back" data-bback aria-label="Back to ${esc(NAMES[backKey])}">← Back</button>` : ""}<div style="flex:1;min-width:0"><h3 id="tModalTitle">${esc(o.title)} <span style="font-weight:800;margin-left:8px">${o.price}</span> <span class="${pc(o.chg)}" style="font-weight:600">${sg(o.chg, 2)}</span></h3><p>${esc(o.sub)}</p></div><button type="button" class="btn icon ghost" data-tclose aria-label="Close">✕</button></div>
       <div class="modal-body">${tools()}<div class="chart-legend" id="tLegend"></div><div class="stock-chart" id="tChart"></div>${o.extra || ""}</div>
       <div class="modal-foot"><span class="caption" style="margin-right:auto">Pinch or scroll to zoom · drag to pan</span><button type="button" class="btn" data-tclose>Close</button></div>`;
     m.hidden = false; document.body.classList.add("t-noscroll");
@@ -222,12 +198,12 @@
     draw();
   }
   function closePanel() { destroy(); cur = null; $("#tModal").hidden = true; document.body.classList.remove("t-noscroll"); if (lastFocus && lastFocus.focus) lastFocus.focus(); }
-  function openStock(t) {
+  function openStock(t, back) {
     const r = byT[t]; if (!r) return;
     const ed = K.earnDays(r, d.session);
     const stats = `<div class="stats"><div><span>RSI (14)</span><b>${r.rsi}</b></div><div><span>RS rank</span><b>${r.rs ?? "--"}</b></div><div><span>Stage 2</span><b>${r.stage2}/7</b></div><div><span>From 52W high</span><b>${sg(r.from52)}</b></div>
       <div><span>Vol spike</span><b>${r.volSpike == null ? "--" : nf(r.volSpike) + "x"}</b></div><div><span>Breakout</span><b>${r.bo ? sg(r.bo.gain) + " since" : "None"}</b></div><div><span>Turnover</span><b>₹${nf((r.turnover || 0) / 1e7, 0)} Cr</b></div><div><span>Next results</span><b>${ed != null && ed >= 0 ? ed + " days" : "--"}</b></div></div>`;
-    openPanel({ row: r, title: r.ticker, price: "₹" + nf(r.price, 2), chg: r.chg, sub: `${r.name} · ${r.sector} · ${CAP[r.cap] || ""}`, extra: checkHtml(r) + stats });
+    openPanel({ row: r, title: r.ticker, price: "₹" + nf(r.price, 2), chg: r.chg, sub: `${r.name} · ${r.sector} · ${CAP[r.cap] || ""}`, extra: checkHtml(r) + stats, back });
   }
   function openIndex(i) {
     const x = d.indices[i]; if (!x) return;
@@ -240,9 +216,9 @@
     let el;
     if ((el = t.closest("[data-tab]"))) { tab = el.dataset.tab; render(); return; }
     if ((el = t.closest("[data-bkey]"))) { showBreadth(el.dataset.bkey); return; }
-    if (t.closest("[data-bclose]")) { const k = openKey; showBreadth(k); const c = document.querySelector(`[data-bkey="${k}"]`); if (c) c.focus(); return; }
     if ((el = t.closest("[data-idx]"))) { openIndex(+el.dataset.idx); return; }
-    if ((el = t.closest("[data-stock]"))) { openStock(el.dataset.stock); return; }
+    if ((el = t.closest("[data-stock]"))) { openStock(el.dataset.stock, el.dataset.from); return; }
+    if (t.closest("[data-bback]")) { showBreadth(backKey); return; }
     if (t.closest("[data-tclose]") || t.id === "tModal") { closePanel(); return; }
     if ((el = t.closest("[data-cset]"))) { const k = el.dataset.cset, v = el.dataset.cval; if (k === "tf") tf = v; else { cs[k] = v; store.set("chart", cs); }
       $$(`[data-cset="${k}"]`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cval === v))); draw(); return; }
