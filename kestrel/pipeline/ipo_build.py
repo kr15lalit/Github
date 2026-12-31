@@ -41,6 +41,47 @@ def r1(x, d=2):
         return None
 
 
+# Registrars' own public allotment-status pages (plain links); BSE's page works for any issue.
+REGISTRARS = [("mufg", "https://in.mpms.mufg.com/Initial_Offer/public-issues.html"), ("link intime", "https://in.mpms.mufg.com/Initial_Offer/public-issues.html"),
+              ("kfin", "https://ipostatus.kfintech.com/"), ("bigshare", "https://ipo.bigshareonline.com/IPO_Status.html"),
+              ("skyline", "https://www.skylinerta.com/ipo.php"), ("cameo", "https://ipo.cameoindia.com/"),
+              ("purva", "https://www.purvashare.com/investor-service/ipo-query"), ("maashitla", "https://maashitla.com/allotment-status/public-issues")]
+BSE_ALLOT = "https://www.bseindia.com/investors/appli_check.aspx"
+
+
+def allot_link(reg) -> str:
+    r = (reg or "").lower()
+    return next((u for k, u in REGISTRARS if k in r), BSE_ALLOT)
+
+
+CLOSES = I.ROOT / "archive" / "ipo" / "closes.csv.gz"
+
+
+def update_closes(h: pd.DataFrame, days=80, keep=130) -> pd.DataFrame:
+    """Daily NSE closing prices of recently listed IPOs (from NSE's free end-of-day file), kept in the archive."""
+    old = pd.read_csv(CLOSES, dtype={"symbol": str}) if CLOSES.exists() else pd.DataFrame(columns=["date", "symbol", "close"])
+    now = pd.Timestamp.now("Asia/Kolkata").tz_localize(None)
+    start = (now - pd.Timedelta(days=days)).normalize()
+    syms = set(h.loc[h["listed"].fillna("") >= start.strftime("%Y-%m-%d"), "symbol"])
+    have = set(old["date"])
+    new = []
+    for d in pd.bdate_range(start, now.normalize()):
+        k = d.strftime("%Y-%m-%d")
+        if k in have or (d == now.normalize() and now.hour < 18):   # today's file is out in the evening
+            continue
+        df = I.bhav(d)
+        if df is None:
+            continue
+        m = df[df["SYMBOL"].isin(syms) & df["SERIES"].isin(["EQ", "BE", "BZ", "SM", "ST"])]
+        new += [{"date": k, "symbol": r["SYMBOL"], "close": I.num(r["CLOSE_PRICE"])} for _, r in m.iterrows()]
+    out = pd.concat([old, pd.DataFrame(new)], ignore_index=True) if new else old
+    out = out[out["date"] >= (now - pd.Timedelta(days=keep)).strftime("%Y-%m-%d")].drop_duplicates(["date", "symbol"], keep="last")
+    if new:
+        CLOSES.parent.mkdir(parents=True, exist_ok=True)
+        out.sort_values(["date", "symbol"]).to_csv(CLOSES, index=False, compression="gzip")
+    return out
+
+
 def issue_card(c: dict, trail: list) -> dict:
     end = pd.to_datetime(c.get("end"), format="%d-%b-%Y", errors="coerce")
     start = pd.to_datetime(c.get("start"), format="%d-%b-%Y", errors="coerce")
@@ -59,7 +100,7 @@ def issue_card(c: dict, trail: list) -> dict:
         "bandLo": c.get("bandLo"), "bandHi": c.get("bandHi"), "lot": c.get("lot"),
         "minAmt": r1(c["lot"] * c["bandHi"], 0) if c.get("lot") and c.get("bandHi") else None,
         "sizeCr": r1(size, 1), "sizeText": c.get("sizeText"), "lead": c.get("lead"), "rhp": c.get("rhp"),
-        "empDiscount": c.get("empDiscount"),
+        "empDiscount": c.get("empDiscount"), "registrar": c.get("registrar"), "allotLink": allot_link(c.get("registrar")),
         "x": {k: r1(c.get(k + "X")) for k in CATS + ["tot"]}, "xAll": r1(c.get("totXcons")),
         "who": who, "trail": trail,
     }
@@ -98,8 +139,20 @@ def buckets(h: pd.DataFrame, col: str, edges: list, labels: list) -> list:
     return out
 
 
-def history_block(h: pd.DataFrame) -> dict:
+def history_block(h: pd.DataFrame, closes: pd.DataFrame = None) -> dict:
     h = h.copy()
+    by = {s: g.sort_values("date") for s, g in closes.groupby("symbol")} if closes is not None and len(closes) else {}
+
+    def since(r):   # closes since listing, and the gain from the issue price to the latest close
+        g = by.get(r["symbol"])
+        if g is None or not len(g) or not r["price"]:
+            return {}
+        g = g[g["date"] >= r["listed"]]
+        if not len(g):
+            return {}
+        last = float(g["close"].iloc[-1])
+        return {"now": r1(last), "nowDate": g["date"].iloc[-1], "gainNow": r1((last / r["price"] - 1) * 100, 1),
+                "s": [r1(float(x)) for x in g["close"]], "sFrom": g["date"].iloc[0]}
     h["gain"] = (h["lClose"] / h["price"] - 1) * 100
     h["gainOpen"] = (h["lOpen"] / h["price"] - 1) * 100
     h = h[h["price"] > 0]
@@ -125,7 +178,7 @@ def history_block(h: pd.DataFrame) -> dict:
         "recent": [{"symbol": r["symbol"], "company": r["company"], "sme": int(r["sme"]), "listed": r["listed"],
                     "price": r1(r["price"]), "open": r1(r["lOpen"]), "close": r1(r["lClose"]),
                     "gainOpen": r1(r["gainOpen"], 1), "gain": r1(r["gain"], 1), "qibX": r1(r.get("qibX")),
-                    "totX": r1(r.get("totX"))} for _, r in recent.iterrows()],
+                    "totX": r1(r.get("totX")), **since(r)} for _, r in recent.iterrows()],
     }
 
 
@@ -169,6 +222,11 @@ def build(out_dir: Path, history=True):
         cur += closed_awaiting({c["symbol"] for c in cur})
     except Exception as e:
         print(f"closed-issue lookup failed: {e}", flush=True)
+    try:
+        closes = update_closes(h)
+    except Exception as e:
+        print(f"IPO closes not updated: {e}", flush=True)
+        closes = pd.read_csv(CLOSES, dtype={"symbol": str}) if CLOSES.exists() else None
     now = pd.Timestamp.now("Asia/Kolkata")
     cards = []
     for c in cur:
@@ -182,7 +240,7 @@ def build(out_dir: Path, history=True):
     payload = {"generated": pd.Timestamp.now("UTC").isoformat(), "source": "NSE",
                "ongoing": ongoing, "open": [c for c in ongoing if c["phase"] == "open"],
                "upcoming": [c for c in cards if c["phase"] == "upcoming"],
-               "history": history_block(h)}
+               "history": history_block(h, closes)}
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "IN-ipo.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     print(f"IPO: {len(payload['ongoing'])} ongoing ({len(payload['open'])} open), {len(payload['upcoming'])} upcoming, "

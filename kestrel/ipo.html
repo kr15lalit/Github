@@ -32,12 +32,10 @@
     </div>
   </header>
 
-  <section class="page-hero ff-hero">
+  <section class="page-hero ff-hero ipo-hero">
     <div class="inner wide">
-      <div class="kicker" style="color:#9a9aa8">IPO desk · <span id="ipoDate">Loading…</span></div>
-      <h1>IPOs: <span class="grad-text">who is bidding</span> and how past issues listed</h1>
-      <p class="hero-sub" id="ipoCover">Loading NSE issues…</p>
-      <p class="hero-sub ff-lag">Official NSE data only. We don't show grey market premium (GMP): it is unofficial and unregulated.</p>
+      <h1>IPOs <small id="ipoDate">Loading…</small></h1>
+      <p class="ff-lag">Official NSE data only. We don't show grey market premium (GMP): it is unofficial and unregulated.</p>
     </div>
   </section>
 
@@ -51,11 +49,13 @@
         <li><b>Institutions (QIB)</b> usually bid on the last day, so a low number on day 1 or 2 is normal. Their demand has had the closest link to listing-day results.</li>
         <li><b>Retail allotment</b> is by lottery when retail demand is above 1x: your chance of one lot is roughly 1 in the retail demand figure.</li>
         <li><b>SME IPOs</b> are small, thinly traded and riskier. They report total demand only.</li>
+        <li><b>Gain now</b> (Past tab) is the last NSE closing price against the issue price. <b>Listing day</b> is the listing-day close against it.</li>
         <li>Dates marked * are expected under SEBI's T+3 timeline; holidays can move them.</li>
       </ul>
       <p>Source: NSE issue data and NSE daily price files. This is information, not a recommendation to apply.</p>
     </details>
   </main>
+  <div class="modal-back" id="ipoModal" hidden><div class="modal xl" role="dialog" aria-modal="true" aria-labelledby="ipoModalTitle" id="ipoModalBox"></div></div>
   <footer class="k-foot">
     <span><b>Not SEBI registered.</b> Kestrel is not registered with SEBI as a research analyst or investment adviser. It is an educational screening tool: stocks shown match fixed rules and are not recommendations to buy, sell or hold. End-of-day data, which can be wrong. Do your own research and consult a SEBI-registered adviser before investing.</span>
     <nav><a href="learn.html">Learn</a><a href="guide.html">Full reference</a><a href="screener.html?open=feedback">Feedback</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>

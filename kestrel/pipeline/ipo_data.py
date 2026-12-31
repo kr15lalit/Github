@@ -99,6 +99,7 @@ def detail(symbol, series="EQ"):
     b["lead"] = re.sub(r"\s+", " ", info.get("Book Running Lead Managers", ""))[:160] or None
     b["sizeText"] = re.sub(r"\s+", " ", info.get("Issue Size", "").strip('"'))[:300] or None
     b["empDiscount"] = info.get("Discount") or None
+    b["registrar"] = re.sub(r"\s+", " ", info.get("Name of the Registrar", ""))[:120] or None
     b["rhp"] = info.get("Red Herring Prospectus") if info.get("Red Herring Prospectus", "").startswith("https://nsearchives.nseindia.com/") else None
     g = d.get("demandGraphALL") or d.get("demandGraph") or {}
     b["allBids"] = num(g.get("TOTAL_BIDS"))

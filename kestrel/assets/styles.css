@@ -1366,3 +1366,24 @@ button.ff-card { cursor: pointer; } button.ff-card:hover { border-color: var(--b
 .ipo-li.on > button { background: var(--surface-2); }
 .ipo-x { padding: 4px 10px 12px; background: var(--surface-2); } .ipo-x .ipo-card { border-radius: 14px; }
 .ipo-h2 { font-size: 18px; margin: 26px 0 4px; }
+
+/* IPO page: compact top, past-list chips, allotment link, past-IPO panel */
+.page-hero.ipo-hero { padding: 18px 32px 14px; }
+.ipo-hero h1 { font-size: 26px; margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.ipo-hero h1 small { font: 500 13px/1.3 var(--font); color: var(--muted); letter-spacing: 0; }
+.ipo-hero .ff-lag { margin: 4px 0 0; max-width: none; font-size: 13px; line-height: 1.45; }
+.ipo-h2 { font-size: 15px; margin: 16px 0 0; }
+.ipo-boards { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+.ipo-boards .chip { height: 32px; font-size: 13px; }
+.ipo-boards .chip small { opacity: .7; margin-left: 2px; }
+.ipo-moreb { width: 100%; justify-content: center; margin: 0 0 8px; }
+.ipo-allot { display: block; margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font-weight: 600; font-size: 14px; text-decoration: none; }
+.ipo-allot:hover { text-decoration: underline; }
+.ipo-read { margin: 4px 0 8px; font-size: 13.5px; line-height: 1.5; }
+.ipo-pb { display: grid; gap: 12px; max-width: 860px; margin: 0 auto; width: 100%; }
+.ipo-pb .ipo-facts b span { display: inline; font-size: 12.5px; font-weight: 600; margin-left: 4px; }
+.ipo-pb .ipo-facts b span.pos { color: var(--pos); } .ipo-pb .ipo-facts b span.neg { color: var(--neg); }
+.ipo-since { width: 100%; height: auto; }
+.ipo-since text { font-size: 12px; fill: var(--muted); }
+@media (max-width: 760px) { .page-hero.ipo-hero { padding: 14px 16px 12px; } .ipo-hero h1 { font-size: 22px; } }
+.modal-head h3 .pill { font-size: 12px; font-weight: 600; vertical-align: 3px; margin-left: 6px; }
