@@ -1,5 +1,5 @@
 {
- "asOf": "2026-12-30",
+ "asOf": "2026-12-31",
  "params": {
   "main": {
    "lam": 1.0,
@@ -21,13 +21,13 @@
    "inRange": 47.0
   },
   "sme": {
-   "n": 79,
-   "mae": 18.3,
-   "medae": 11.2,
-   "naiveMae": 31.5,
-   "corr": 0.61,
+   "n": 78,
+   "mae": 17.8,
+   "medae": 10.9,
+   "naiveMae": 30.9,
+   "corr": 0.6,
    "dirHit": 54.0,
-   "inRange": 48.0
+   "inRange": 49.0
   }
  },
  "main": {
