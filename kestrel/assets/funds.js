@@ -114,7 +114,8 @@
     { id: "sectors", label: "Sector flows" },
     { id: "funds", label: "Fund moves" },
   ];
-  const state = { tab: store.get("ff-tab", "picks"), cap: store.get("ff-cap", "all"), liq: store.get("ff-liq", true), sort: null, dir: -1, limit: 50, hiSec: null };
+  const qTab = new URLSearchParams(location.search).get("tab");
+  const state = { tab: qTab || store.get("ff-tab", "picks"), cap: store.get("ff-cap", "all"), liq: store.get("ff-liq", true), sort: null, dir: -1, limit: 50, hiSec: null };
   $("#ffRules").innerHTML = TABS.filter((t) => t.help).map((t) => `<dt>${esc(t.label)}</dt><dd>${esc(t.help)}</dd>`).join("")
     + "<dt>Sector flows</dt><dd>Net value of shares the tracked funds bought or sold in each sector (change in shares × today's price). Sectors with fewer than 3 stocks are left out.</dd>";
   if (!TABS.some((t) => t.id === state.tab)) state.tab = "picks";

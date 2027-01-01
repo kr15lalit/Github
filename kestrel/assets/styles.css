@@ -1548,3 +1548,4 @@ body.sec-mode #scards { display: none; }
 .stab-l small { font-size: inherit; text-transform: none; font-weight: 500; }
 @media (max-width: 760px) { .stab-l { min-width: 92px; } .stab-l small { display: none; } }
 @media (min-width: 1000px) { #secExtra .rrg-list { display: grid; gap: 10px; align-content: start; } }
+body.sec-mode .foot { display: none !important; }
