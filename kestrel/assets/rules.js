@@ -19,15 +19,18 @@
       test: function (r) { var b = r.bo; return big(r) && !!b && (r.rs || 0) >= 70 && r.stage2 >= 5 && r.turnover >= TURN_MIN && (b.vol || 0) >= 1.5 && b.gain >= -1 && b.gain < 5 && intact(b); }
     }
   };
-  // The five featured scans (Today tiles and Screener chips).
+  // The featured scans (Today tiles and Screener chips), in the order shown.
   var scans = [
     { id: "pull", label: "Pullbacks", short: "Strong stocks resting at support", help: rules.pull.help, test: rules.pull.test },
     { id: "bosetup", label: "Breakouts", short: "Fresh breakouts on big volume that still hold", help: rules.bo.help, test: rules.bo.test },
+    { id: "tight", label: "Tight ranges", short: "A quiet day inside an uptrend", help: "An inside day or the narrowest range of the last 7 days (NR7) in a stock with a Stage 2 score of 5+: the stock is coiling, and moves often follow. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.stage2 >= 5 && (r.pat || []).some(function (p) { return p === "nr7" || p === "inside_bar"; }); } },
     { id: "s2lead", label: "Stage 2 leaders", short: "Uptrends (6+ of 7) that beat 80% of stocks", help: "Stage 2 score 6 or 7 and RS rank 80 or more: confirmed uptrends that are also among the market's strongest stocks. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.stage2 >= 6 && (r.rs || 0) >= 80; } },
-    { id: "near52", label: "Near 52-week high", short: "Within 5% of the yearly high", help: "Trading within 5% of the 52-week high. Leaders spend most of their time near their highs.", test: function (r) { return r.from52 != null && r.from52 >= -5; } },
-    { id: "volspike", label: "Volume spikes", short: "Up today on 2x normal volume", help: "Closed higher on at least twice its normal volume: big buyers may be stepping in. Check the chart for a breakout or news. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.volSpike != null && r.volSpike >= 2 && r.chg > 0; } },
     { id: "high52", label: "Fresh 52-week highs", short: "Closed up today at the yearly high", help: "Closed higher today within 0.5% of its 52-week high: new highs are where leaders live. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.from52 != null && r.from52 >= -0.5 && r.chg > 0; } },
-    { id: "tight", label: "Tight ranges", short: "A quiet day inside an uptrend", help: "An inside day or the narrowest range of the last 7 days (NR7) in a stock with a Stage 2 score of 5+: the stock is coiling, and moves often follow. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.stage2 >= 5 && (r.pat || []).some(function (p) { return p === "nr7" || p === "inside_bar"; }); } }
+    { id: "volspike", label: "Volume spikes", short: "Up today on 2x normal volume", help: "Closed higher on at least twice its normal volume: big buyers may be stepping in. Check the chart for a breakout or news. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.volSpike != null && r.volSpike >= 2 && r.chg > 0; } }
+  ];
+  // Also in the Screener's More scans (not a featured chip).
+  var extraScans = [
+    { id: "near52", label: "Near 52-week high", short: "Within 5% of the yearly high", help: "Trading within 5% of the 52-week high. Leaders spend most of their time near their highs. No micro caps, ₹10 Cr+ traded.", test: function (r) { return good(r) && r.from52 != null && r.from52 >= -5; } }
   ];
   function mood(breadth) {
     var B = {}; (breadth || []).forEach(function (b) { B[b.key] = b; });
@@ -120,5 +123,5 @@
     return checks.filter(Boolean).length;
   }
   window.Kestrel = window.Kestrel || {};
-  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, mood: mood, moodOf: moodOf, sectors: sectors, strongSet: strongSet, checklist: checklist, plain: plain, score: score, earnDays: earnDays };
+  window.Kestrel.rules = { TURN_MIN: TURN_MIN, rules: rules, scans: scans, extraScans: extraScans, good: good, mood: mood, moodOf: moodOf, sectors: sectors, strongSet: strongSet, checklist: checklist, plain: plain, score: score, earnDays: earnDays };
 })();

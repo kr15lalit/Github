@@ -112,7 +112,7 @@
     { id: "dist", label: "Selling into strength", help: "Funds cut their shares by 3% or more while the price rose 3% or more over the same month. A warning sign even if the chart looks strong.",
       test: (m) => m.hs >= 2 && m.chg != null && m.chg <= -3 && m.px != null && m.px >= 3, sort: (a, b) => b.m.px - a.m.px },
     { id: "sectors", label: "Sector flows" },
-    { id: "funds", label: "Funds" },
+    { id: "funds", label: "Fund moves" },
   ];
   const state = { tab: store.get("ff-tab", "picks"), cap: store.get("ff-cap", "all"), sort: null, dir: -1 };
   if (!TABS.some((t) => t.id === state.tab)) state.tab = "picks";
