@@ -174,7 +174,7 @@ def sector_pulse(sidx, data, now):
 RRG_BENCH = "^CRSLDX"
 
 
-def ipo_section(src, now):
+def ipo_section(src, now, live_log=None):
     """Private IPO estimates (see ipo_private.py). Live NSE demand when reachable, else the site's IPO file."""
     import ipo_build
     import ipo_private
@@ -197,6 +197,28 @@ def ipo_section(src, now):
     cards = cards + [c for c in site.get("ongoing", []) if c.get("symbol") not in have and (c.get("phase") == "closed"
                      or (c.get("end") and c["end"] < today)) and (c.get("x") or {}).get("tot")]
     sec = ipo_private.section(cards, now=now)
+    # Learn from our own live record: once 15+ live estimates of a board have listed, shift new estimates by half of
+    # the typical live miss (actual minus estimate), so a lasting lean in the model gets corrected.
+    bias = {}
+    for sme in (0, 1):
+        done = sorted((v for v in (live_log or {}).values() if int(v.get("sme") or 0) == sme and v.get("actual") is not None
+                       and v.get("mid") is not None), key=lambda v: v.get("listed") or "")[-30:]
+        if len(done) >= 15:
+            b = float(pd.Series([v["actual"] - v.get("raw", v["mid"]) for v in done]).median())
+            if abs(b) >= 1:
+                bias[sme] = (round(b / 2, 1), len(done))
+    for i in sec["issues"]:
+        if i.get("mid") is not None and int(i.get("sme") or 0) in bias:
+            adj, n = bias[int(i.get("sme") or 0)]
+            price = i.get("price") or 0
+            i["adj"], i["adjN"], i["raw"] = adj, n, i["mid"]
+            for k in ("mid", "lo", "hi"):
+                i[k] = round(i[k] + adj, 1)
+            if price:
+                i["estPrice"] = round(price * (1 + i["mid"] / 100), 1)
+                i["gmp"], i["gmpLo"], i["gmpHi"] = (round(price * i[k] / 100, 1) for k in ("mid", "lo", "hi"))
+                i["perLot"] = round((i.get("lot") or 0) * price * i["mid"] / 100)
+    sec["liveBias"] = {("sme" if k else "main"): {"adj": v[0], "n": v[1]} for k, v in bias.items()}
     for i in sec["issues"]:
         i["phase"] = "open" if (i.get("end") or "") >= today and not (i.get("end") == today and now.hour >= 17) else "closed"
     sec["upcoming"] = [{k: c.get(k) for k in ("symbol", "company", "sme", "start", "end", "listing", "bandLo", "bandHi", "lot", "minAmt")}
@@ -241,6 +263,57 @@ def ipo_log(prev_log, ipo, now):
             v.update(actual=actual[k]["gain"], actualOpen=actual[k].get("gainOpen"), listed=actual[k].get("listed"))
     cut = str((now - pd.Timedelta(days=400)).date())
     return {k: v for k, v in log.items() if (v.get("end") or "9999") >= cut}
+
+
+IPOLOG_KEEP = ("symbol", "company", "sme", "start", "end", "listing", "price", "lot", "mid", "lo", "hi", "reg", "gmp", "verdict",
+               "odds", "mood", "x", "adj", "raw", "final")
+
+
+def ipolog_writes(log_docs, ipo, now, seed=None):
+    """The permanent IPO record (collection "ipolog", one document per IPO, never trimmed): every estimate while bidding
+    was open (trail), the final one with its demand figures, and after listing the actual result and the price a week
+    later. Returns (writes, log) where log is the whole record as {symbol: doc}."""
+    log = {k: dict(v) for k, v in (log_docs or {}).items()}
+    if not log and seed:                                       # first run: start from the snapshot's old ipoLog
+        log = {k: {**v, "trail": []} for k, v in seed.items() if isinstance(v, dict)}
+        changed = set(log)
+    else:
+        changed = set()
+    at = now.isoformat(timespec="minutes")
+    for i in ipo.get("issues", []):
+        if i.get("mid") is None or not i.get("symbol"):
+            continue
+        sym = i["symbol"]
+        d = log.get(sym, {"trail": []})
+        new = {k: i.get(k) for k in IPOLOG_KEEP if i.get(k) is not None}
+        if d.get("final") and d.get("mid") is not None and i.get("phase") == "closed" and d.get("x") == new.get("x"):
+            continue                                           # already holds the final estimate on the final demand
+        tr = list(d.get("trail") or [])
+        if not tr or tr[-1].get("mid") != new.get("mid") or tr[-1].get("tot") != (new.get("x") or {}).get("tot"):
+            tr.append({"at": at, "mid": new.get("mid"), "tot": (new.get("x") or {}).get("tot")})
+        d.update(new, trail=tr[-80:], at=at, first=d.get("first", new.get("mid")))
+        log[sym] = d
+        changed.add(sym)
+    recent = {r["symbol"]: r for r in ipo.get("listedWeek", []) + ipo.get("recent", []) if r.get("symbol")}
+    today = str(now.date())
+    for sym, d in log.items():
+        r = recent.get(sym)
+        if not r:
+            continue
+        if d.get("actual") is None and r.get("gain") is not None:
+            d.update(actual=r["gain"], actualOpen=r.get("gainOpen"), listed=r.get("listed"), close=r.get("close"))
+            changed.add(sym)
+        if (d.get("listed") and d.get("week") is None and r.get("gainNow") is not None and r.get("nowDate")
+                and str(pd.Timestamp(d["listed"]).date() + pd.Timedelta(days=7)) <= r["nowDate"] <= today):
+            d.update(week=r["gainNow"], weekDate=r["nowDate"])
+            changed.add(sym)
+    return [("set", "ipolog", k, log[k]) for k in sorted(changed) if re.fullmatch(r"[A-Za-z0-9_\-&.]{1,40}", k)], log
+
+
+def log_view(log):
+    """The compact copy of the record kept in the snapshot for the page."""
+    return {k: {f: v.get(f) for f in ("symbol", "company", "sme", "end", "listing", "price", "mid", "lo", "hi", "gmp", "verdict",
+                                        "adj", "actual", "actualOpen", "listed", "week", "first")} for k, v in log.items()}
 
 
 def latest_snap(folder):
@@ -857,6 +930,7 @@ def main():
     ap.add_argument("--writes", help="folder for the database write plan (files_N.json, then deletes_N.json) to apply after an OK")
     ap.add_argument("--person", nargs=4, action="append", default=[], metavar=("ID", "POSITIONS_FILE", "OPTIONS_FILE", "LIVE_FILE"),
                     help="a family member: their id and the db_list files of people/ID/positions, people/ID/options and people/ID/live")
+    ap.add_argument("--ipolog", help="db_list file of the \"ipolog\" collection (the permanent IPO estimate record)")
     ap.add_argument("--shared", help="db_list file of the \"shared\" collection (for the version of shared/now)")
     ap.add_argument("--list-people", metavar="PEOPLE_FILE", help="print the family member ids in a db_list file of \"people\", one a line, and exit")
     ap.add_argument("--now", help='replay as of an IST time, e.g. "2026-12-18 14:20" (testing)')
@@ -868,17 +942,19 @@ def main():
         return
     pids = [x[0] for x in a.person]
     load_docs(a.shared)                                        # versions of documents rewritten every run
+    ipolog_docs = load_docs(a.ipolog)
     for pid, _, _, lf in a.person:
         load_docs(lf)
     rewrite = {"shared/now": (str(a.shared), "now"), **{f"people/{x[0]}/live/now": (str(x[3]), "now") for x in a.person}}
     rewrite_v = {path: DOC_VERSIONS[k] for path, k in rewrite.items() if k in DOC_VERSIONS}
+    rewrite_v.update({f"ipolog/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.ipolog and src == str(a.ipolog)})
 
     now = pd.Timestamp(a.now, tz=IST) if a.now else pd.Timestamp.now(tz=IST)
     src = intraday.Source(SITE)
     if now.weekday() < 5 and now.time() >= dtime(17, 0) and not a.force:
         # Evening run: only the IPO estimates, on the final demand after bidding closes at 5 PM.
         try:
-            ipo = ipo_section(src, now)
+            ipo = ipo_section(src, now, ipolog_docs)
         except Exception as e:
             print(f"SKIP: IPO update failed: {str(e)[:120]}")
             return
@@ -889,11 +965,12 @@ def main():
         if not last:
             print("SKIP: no snapshot to add the IPO update to")
             return
-        doc = dict(last, ipo=ipo, ipoLog=ipo_log(last.get("ipoLog"), ipo, now))   # same snapshot, fresh IPO numbers
+        lw, log = ipolog_writes(ipolog_docs, ipo, now, last.get("ipoLog"))
+        doc = dict(last, ipo=ipo, ipoLog=log_view(log))         # same snapshot, fresh IPO numbers
         Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         doc_id = now.strftime("%Y-%m-%d_%H%M")
         old = [d for d in load_docs(a.snaps) if d[:10] == doc_id[:10] and d != doc_id]
-        files = write_batches(a.writes, [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, [], a.out)
+        files = write_batches(a.writes, [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, [], a.out) + lw
                               + [("delete", "snaps", d, None) for d in old], rewrite_v) if a.writes else []
         print(f"OK ipo-only {doc_id} · {len(ipo['issues'])} IPOs · apply in order: {' '.join(files) or 'none'}")
         return
@@ -1058,7 +1135,7 @@ def main():
 
     ipo = None
     try:
-        ipo = ipo_section(src, now)
+        ipo = ipo_section(src, now, ipolog_docs)
     except Exception as e:
         print(f"IPO section failed: {e}", file=sys.stderr)
         ipo = {"error": str(e)[:200], "issues": []}
@@ -1075,8 +1152,9 @@ def main():
         "board": board,
         "sectorPulse": pulse,
         "ipo": ipo,
-        "ipoLog": ipo_log((latest_snap(a.snaps)[1] or {}).get("ipoLog"), ipo or {}, now),
     }
+    ipo_w, ipo_full = ipolog_writes(ipolog_docs, ipo or {}, now, (latest_snap(a.snaps)[1] or {}).get("ipoLog"))
+    doc["ipoLog"] = log_view(ipo_full)
     for c in intra + btst:                                     # check names live in the journal, not the snapshot
         c.pop("checks", None)
     for c in pos:
@@ -1096,7 +1174,7 @@ def main():
     for d in prev:
         day_last[d[:10]] = d
     old_snaps = [d for d in prev if d[:10] == doc_id[:10] or day_last[d[:10]] != d]
-    writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, pids, a.out) + writes + [("delete", "snaps", d, None) for d in old_snaps]
+    writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, pids, a.out) + ipo_w + writes + [("delete", "snaps", d, None) for d in old_snaps]
     versions = {**{f"open/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.open and src == str(a.open)}, **rewrite_v}
     files = write_batches(a.writes, writes, versions) if a.writes else []
     print(f"OK {doc_id} {doc['mode']} · {counts} · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
