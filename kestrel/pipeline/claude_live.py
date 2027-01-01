@@ -28,7 +28,10 @@ so it needs no local data.
     python pipeline/claude_live.py --out x.json --now "2026-12-18 14:20"   # replay a past session (test)
     python pipeline/claude_live.py --out x.json --force                   # end-of-day view outside hours
 
-DIR holds one JSON file per position, as saved from the page's "positions" collection.
+DIR holds one JSON file per position, as saved from the page's "positions" collection (a db_list file works too).
+Family members keep their own trades under people/<id>/; pass each with --person ID POS_FILE OPT_FILE LIVE_FILE.
+Each run also writes shared/now (the update without anyone's trades, which family members read) and
+people/<id>/live/now (that person's own trade status). The owner's snapshot keeps everyone's, keyed "<id>~<trade id>".
 The first printed line is "SKIP: <reason>" (nothing to write) or "OK <doc_id> <summary>".
 The levels are private: never publish this file on the public site.
 """
@@ -36,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import time as dtime
@@ -472,19 +476,43 @@ def positional_picks(cands, bars, data, now, live, market, v, strong, session):
 
 
 # ---------------------------------------------------------------------------- my trades
-def load_positions(folder):
-    out = []
-    if not folder:
-        return out
-    for f in sorted(Path(folder).glob("*.json")):
-        try:
-            p = json.loads(f.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if isinstance(p, dict) and p.get("status", "open") == "open" and p.get("t"):
-            p["id"] = f.stem
-            out.append(p)
-    return out
+def load_positions(folder, prefix=""):
+    """Open stock trades from a db_list file or a folder of <id>.json files. prefix marks a family member's trades."""
+    return [{**p, "id": prefix + k} for k, p in load_docs(folder).items()
+            if isinstance(p, dict) and p.get("status", "open") == "open" and p.get("t")]
+
+
+SEP = "~"   # family trade ids in the owner's snapshot: "<person id>~<trade id>"
+
+
+def split_person(doc):
+    """The shared copy (no one's trades) and each family member's own trade status, from the owner's snapshot."""
+    shared = {k: v for k, v in doc.items() if k != "trades"}
+    opt = doc.get("options")
+    if isinstance(opt, dict):
+        shared["options"] = {k: v for k, v in opt.items() if k != "trades"}
+    shared["counts"] = {k: v for k, v in (doc.get("counts") or {}).items() if k != "trades"}
+    people = {}
+    for key, x in (doc.get("trades") or {}).items():
+        if SEP in key:
+            pid, tid = key.split(SEP, 1)
+            people.setdefault(pid, {"trades": {}, "optTrades": {}})["trades"][tid] = {**x, "id": tid}
+    for key, x in ((opt or {}).get("trades") or {}).items() if isinstance(opt, dict) else []:
+        if SEP in key:
+            pid, tid = key.split(SEP, 1)
+            people.setdefault(pid, {"trades": {}, "optTrades": {}})["optTrades"][tid] = {**x, "id": tid}
+    return shared, people
+
+
+def person_writes(doc, pids, out_path):
+    """Writes for the shared copy and each family member's live doc (members with nothing open get an empty one)."""
+    shared, people = split_person(doc)
+    sp = Path(out_path).with_name(Path(out_path).stem + "-shared.json")
+    sp.write_text(json.dumps(shared, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    w = [("set", "shared", "now", str(sp.resolve()))]
+    for pid in sorted(set(pids) | set(people)):
+        w.append(("set", f"people/{pid}/live", "now", {"asOf": doc.get("asOf"), "asOfLabel": doc.get("asOfLabel"), **people.get(pid, {"trades": {}, "optTrades": {}})}))
+    return w
 
 
 def manage(p, data, bars, now):
@@ -756,7 +784,7 @@ def write_batches(folder, writes, versions=None):
     for op, coll, doc_id, body in writes:
         path = f"{coll}/{doc_id}"
         if op == "set":
-            f = folder / "d" / f"{coll}__{doc_id}.json"
+            f = folder / "d" / f"{coll.replace('/', '_')}__{doc_id}.json"
             if isinstance(body, str):
                 f.write_bytes(Path(body).read_bytes())
             else:
@@ -798,8 +826,23 @@ def main():
     ap.add_argument("--iv", help="db_list file (or folder) of the page's \"iv\" collection: one document of ATM IVs per day")
     ap.add_argument("--snaps", help="folder of current snapshot documents (older ones are deleted after this run)")
     ap.add_argument("--writes", help="folder for the database write plan (files_N.json, then deletes_N.json) to apply after an OK")
+    ap.add_argument("--person", nargs=4, action="append", default=[], metavar=("ID", "POSITIONS_FILE", "OPTIONS_FILE", "LIVE_FILE"),
+                    help="a family member: their id and the db_list files of people/ID/positions, people/ID/options and people/ID/live")
+    ap.add_argument("--shared", help="db_list file of the \"shared\" collection (for the version of shared/now)")
+    ap.add_argument("--list-people", metavar="PEOPLE_FILE", help="print the family member ids in a db_list file of \"people\", one a line, and exit")
     ap.add_argument("--now", help='replay as of an IST time, e.g. "2026-12-18 14:20" (testing)')
     a = ap.parse_args()
+    if a.list_people:
+        for pid in sorted(load_docs(a.list_people)):
+            if re.fullmatch(r"[A-Za-z0-9_\-.:@+]{1,200}", pid):
+                print(pid)
+        return
+    pids = [x[0] for x in a.person]
+    load_docs(a.shared)                                        # versions of documents rewritten every run
+    for pid, _, _, lf in a.person:
+        load_docs(lf)
+    rewrite = {"shared/now": (str(a.shared), "now"), **{f"people/{x[0]}/live/now": (str(x[3]), "now") for x in a.person}}
+    rewrite_v = {path: DOC_VERSIONS[k] for path, k in rewrite.items() if k in DOC_VERSIONS}
 
     now = pd.Timestamp(a.now, tz=IST) if a.now else pd.Timestamp.now(tz=IST)
     src = intraday.Source(SITE)
@@ -821,8 +864,8 @@ def main():
         Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         doc_id = now.strftime("%Y-%m-%d_%H%M")
         old = [d for d in load_docs(a.snaps) if d[:10] == doc_id[:10] and d != doc_id]
-        files = write_batches(a.writes, [("set", "snaps", doc_id, str(Path(a.out).resolve()))]
-                              + [("delete", "snaps", d, None) for d in old]) if a.writes else []
+        files = write_batches(a.writes, [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, [], a.out)
+                              + [("delete", "snaps", d, None) for d in old], rewrite_v) if a.writes else []
         print(f"OK ipo-only {doc_id} · {len(ipo['issues'])} IPOs · apply in order: {' '.join(files) or 'none'}")
         return
     daily = src.json("data/IN-daily.json")
@@ -847,6 +890,9 @@ def main():
     positions = load_positions(a.positions)
     open_recs = load_docs(a.open)
     opt_trades = [{**d, "id": k} for k, d in load_docs(a.options).items() if d.get("status", "open") == "open"]
+    for pid, pf, of, _ in a.person:                               # family members' own trades, tracked the same way
+        positions += load_positions(pf, pid + SEP)
+        opt_trades += [{**d, "id": pid + SEP + k} for k, d in load_docs(of).items() if d.get("status", "open") == "open"]
     iv_docs = load_docs(a.iv)                                  # {"2026-12-28": {"NIFTY": 12.9, ...}, ...}
     iv_hist = {}
     for day in sorted(iv_docs)[-260:]:
@@ -1021,8 +1067,8 @@ def main():
     for d in prev:
         day_last[d[:10]] = d
     old_snaps = [d for d in prev if d[:10] == doc_id[:10] or day_last[d[:10]] != d]
-    writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + writes + [("delete", "snaps", d, None) for d in old_snaps]
-    versions = {f"open/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.open and src == str(a.open)}
+    writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, pids, a.out) + writes + [("delete", "snaps", d, None) for d in old_snaps]
+    versions = {**{f"open/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.open and src == str(a.open)}, **rewrite_v}
     files = write_batches(a.writes, writes, versions) if a.writes else []
     print(f"OK {doc_id} {doc['mode']} · {counts} · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
           f" · {Path(a.out).stat().st_size // 1024} KB · apply in order: {' '.join(files) or 'none'}")
