@@ -191,10 +191,39 @@ def ipo_section(src, now):
         print(f"IPO live fetch failed, using the site file: {e}", file=sys.stderr)
     if cards is None:
         cards = site.get("open", [])
+    # Bidding closed, not listed yet: keep them (final estimate on final demand) until they list.
+    have = {c.get("symbol") for c in cards}
+    today = str(now.date())
+    cards = cards + [c for c in site.get("ongoing", []) if c.get("symbol") not in have and (c.get("phase") == "closed"
+                     or (c.get("end") and c["end"] < today)) and (c.get("x") or {}).get("tot")]
     sec = ipo_private.section(cards, now=now)
+    for i in sec["issues"]:
+        i["phase"] = "open" if (i.get("end") or "") >= today and not (i.get("end") == today and now.hour >= 17) else "closed"
     sec["upcoming"] = [{k: c.get(k) for k in ("symbol", "company", "sme", "start", "end", "listing", "bandLo", "bandHi", "lot", "minAmt")}
                        for c in site.get("upcoming", [])]
     sec["recent"] = [{k: r.get(k) for k in ("symbol", "listed", "gain", "gainOpen")} for r in site.get("history", {}).get("recent", [])]
+    # Listed in the last 7 days: shown beside our final estimate so it can be checked.
+    wk = str((now - pd.Timedelta(days=7)).date())
+    sec["listedWeek"] = [{k: r.get(k) for k in ("symbol", "company", "sme", "listed", "price", "open", "close", "gain", "gainOpen",
+                                                "now", "nowDate", "gainNow", "totX", "qibX")}
+                         for r in site.get("history", {}).get("recent", [])
+                         if (r.get("listed") or "") >= wk and not str(r.get("symbol", "0"))[:1].isdigit()]   # digits first: debt issues
+    # For listings without a live estimate, what the model would have said at close (trained only on earlier listings).
+    try:
+        import ipo_model as M
+        d = M.load()
+        for r in sec["listedWeek"]:
+            row = d[d["symbol"] == r["symbol"]]
+            if row.empty:
+                continue
+            row = row.iloc[-1]
+            past = d[d["listed"] < row["end"]]
+            if (past["sme"] == int(row["sme"])).sum() < 40:
+                continue
+            e = M.Model(past, bool(row["sme"])).estimate(row.to_dict())
+            r["model"] = {"mid": e["mid"], "lo": e["lo"], "hi": e["hi"]}
+    except Exception as e:
+        print(f"IPO backfill skipped: {e}", file=sys.stderr)
     return sec
 
 
