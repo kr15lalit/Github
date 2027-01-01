@@ -1440,3 +1440,61 @@ body.scr.cards-on .scards { display: block; }
   .gjump { padding: 0 12px; }
   .gjump .pg-l { flex: none; margin-right: 4px; }
 }
+
+/* ---- Funds page review (Jan 2027) ---- */
+.ff-hero h1 { margin: 0; font-size: clamp(24px, 3.4vw, 34px); }
+.ff-hero .ff-when { font-size: .6em; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ff-age { display: inline-block; margin-top: 8px; font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.ff-hero { padding-top: 26px; padding-bottom: 22px; }
+.ff-card em { font-style: normal; font-size: 12px; color: var(--muted); margin-top: -2px; }
+.ff-card.sec b { font-size: 16px; }
+.ff-card { cursor: pointer; } .ff-card:hover { border-color: var(--brand); }
+.ff-look-in { position: relative; display: flex; gap: 8px; max-width: 460px; }
+.ff-look .ff-sug { display: block; top: 42px; right: 70px; z-index: 30; max-width: none; }
+.ff-look .ff-sug[hidden] { display: none; }
+.ff-sug button span:last-child { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-bar-row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; margin-bottom: 6px; }
+.ff-bar-row .ff-tabs { margin-bottom: 0; }
+.ff-opts { display: flex; gap: 8px; align-items: center; flex: none; }
+.ff-opts[hidden] { display: none; } .ff-opts .ff-caps { margin: 0; }
+.ff-help a { color: var(--brand); }
+.ff-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.ff-meta b { color: var(--text); } .ff-meta .chip { height: 26px; }
+.ff-more { text-align: center; margin: 10px 0; }
+.ff-scards { display: none; }
+.ff-sec.hi { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.ff-grp { margin: 10px 0 6px; font-size: 13.5px; } .ff-grp.pos { color: var(--pos); } .ff-grp.neg { color: var(--neg); }
+.ff-steady { margin-top: 10px; } .ff-steady > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--muted); margin-bottom: 6px; }
+.ff-how h4 { margin: 14px 0 4px; font-size: 14px; }
+.ff-pts { border-collapse: collapse; width: 100%; max-width: 640px; font-size: 13.5px; }
+.ff-pts th, .ff-pts td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--border); }
+.ff-pts td:last-child, .ff-pts th:last-child { text-align: right; white-space: nowrap; }
+.ff-rules dt { font-weight: 700; margin-top: 8px; } .ff-rules dd { margin: 2px 0 0; color: var(--muted); }
+@media (max-width: 1100px) { .ff-bar-row { flex-direction: column; } }
+@media (max-width: 760px) {
+  .ff-hero { padding-top: 16px; padding-bottom: 14px; }
+  .ff-card { padding: 10px 12px; gap: 2px; } .ff-card b { font-size: 16px; } .ff-card.sec b { font-size: 14px; }
+  .ff-card span, .ff-card small, .ff-card em { font-size: 11.5px; }
+  .ff-look-in { max-width: none; } .ff-sug { right: 0; }
+  .ff-tabs { flex-wrap: wrap; overflow: visible; }
+  .ff-tab { height: 32px; font-size: 13px; padding: 0 11px; }
+  .ff-tw { display: none; }
+  .ff-scards { display: grid; gap: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .ff-scard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 11px 13px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+  .ff-scard:first-child { border-top: 0; }
+  .ff-scard .t b { font-size: 15px; } .ff-scard .n, .ff-scard .f { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+  .ff-scard .ff-score { justify-self: end; align-self: start; }
+  #ffModal { padding: 0; }
+  #ffModal .ff-modal { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; border: 0; display: flex; flex-direction: column; }
+  #ffModal .modal-body { flex: 1; overflow: auto; }
+  #ffModal .modal-foot { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  #ffModal .modal-foot .btn { width: 100%; justify-content: center; }
+}
+.ff-hero .ff-when::before { content: "· "; }
+.ff-bar-row .ff-tabs { flex: 1; min-width: 0; flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
+@media (max-width: 760px) { .ff-hero .ff-when { display: block; font-size: 15px; margin-top: 4px; } .ff-hero .ff-when::before { content: none; } }
+@media (min-width: 761px) {
+  .ff-bar-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .ff-bar-row .ff-tabs { flex-wrap: nowrap; gap: 5px; }
+  .ff-bar-row .ff-tab { padding: 0 11px; font-size: 13.5px; }
+}

@@ -75,9 +75,8 @@
   // ---------- header ----------
   $("#ffDate").textContent = `${monthName(mf.month)} vs ${monthName(mf.prev)}`;
   const compared = mf.amcs.filter((a) => a.compared).length;
-  $("#ffCover").innerHTML = `Month-end portfolios of <b>${mf.amcs.length} fund houses</b> (${mf.schemes} actively managed equity and hybrid schemes). Index funds, ETFs, arbitrage and debt funds are left out.
-    <details class="ff-who"><summary>Which fund houses?</summary><p>${mf.amcs.map((a) => esc(a.name) + (a.compared ? "" : " (no comparison yet)")).join(", ")}.
-    Not yet included: HDFC, ICICI Prudential, Kotak, UTI, Canara Robeco, Tata, Bandhan, Invesco, Edelweiss, HSBC and Sundaram, whose websites don't allow automated downloads.</p></details>`;
+  $("#ffWho").innerHTML = `<b>Fund houses covered (${mf.amcs.length}, ${mf.schemes} schemes):</b> ${mf.amcs.map((a) => esc(a.name) + (a.compared ? "" : " (no comparison yet)")).join(", ")}.
+    Not yet included: HDFC, ICICI Prudential, Kotak, UTI, Canara Robeco, Tata, Bandhan, Invesco, Edelweiss, HSBC and Sundaram, whose websites don't allow automated downloads, so some stocks show fewer fund houses than you might expect.`;
   void compared;
 
   // ---------- cards ----------
@@ -90,33 +89,37 @@
   const topBy = (f) => rows.slice().sort(f)[0];
   const mb = topBy((a, b) => (b.m.hb - b.m.hs) - (a.m.hb - a.m.hs) || b.m.flow - a.m.flow);
   const ms = topBy((a, b) => (b.m.hs - b.m.hb) - (a.m.hs - a.m.hb) || a.m.flow - b.m.flow);
-  const card = (label, main, sub, tone, t) => `<${t ? `button type="button" data-open="${esc(t)}"` : "div"} class="ff-card ${tone}"><span>${label}</span><b>${main}</b><small>${sub}</small></${t ? "button" : "div"}>`;
+  const card = (label, main, sub, tone, attr, name) => `<button type="button" ${attr} class="ff-card ${tone}"><span>${label}</span><b>${main}</b>${name ? `<em>${esc(name)}</em>` : ""}<small>${sub}</small></button>`;
+  const secIn = sectors[0], secOut = sectors[sectors.length - 1];
   $("#ffCards").innerHTML =
-    card("Most fund houses buying", esc(mb.r.ticker), `${mb.m.hb} fund houses added · ${sgn(mb.m.chg)} shares`, "pos", mb.r.ticker) +
-    card("Most fund houses selling", esc(ms.r.ticker), `${ms.m.hs} fund houses cut · ${sgn(ms.m.chg)} shares`, "neg", ms.r.ticker) +
-    card("Sector with most money in", esc(sectors[0].name), `about ${crore(sectors[0].flow)} net bought`, "pos") +
-    card("Sector with most money out", esc(sectors[sectors.length - 1].name), `about ${crore(sectors[sectors.length - 1].flow)} net`, "neg");
+    card("Most bought", esc(mb.r.ticker), `${mb.m.hb} fund houses added · ${sgn(mb.m.chg)} shares`, "pos", `data-open="${esc(mb.r.ticker)}"`, mb.r.name) +
+    card("Most sold", esc(ms.r.ticker), `${ms.m.hs} fund houses cut · ${sgn(ms.m.chg)} shares`, "neg", `data-open="${esc(ms.r.ticker)}"`, ms.r.name) +
+    card("Sector: money in", esc(secIn.name), `${crore(secIn.flow)} net bought`, "pos sec", `data-sec="${esc(secIn.name)}"`) +
+    card("Sector: money out", esc(secOut.name), `${crore(Math.abs(secOut.flow))} net sold`, "neg sec", `data-sec="${esc(secOut.name)}"`);
 
   // ---------- tabs ----------
   const TABS = [
-    { id: "picks", label: "Funds + chart", help: "Fund conviction score 45 or more, more fund houses buying than selling, and the chart passes the pullback or breakout rules or is in a strong uptrend (6+ of 7 Stage 2 checks).",
+    { id: "picks", label: "Chart-ready buys", short: "Score 45+, more houses buying than selling, chart set up", help: "Fund conviction score 45 or more, more fund houses buying than selling, and the chart passes the pullback or breakout rules or is in a strong uptrend (6+ of 7 Stage 2 checks).",
       test: (m) => m.score >= 45 && m.hb > m.hs && (m.kind || m.chartTone === "mid"), sort: (a, b) => (b.m.kind ? 1 : 0) - (a.m.kind ? 1 : 0) || b.m.score - a.m.score },
-    { id: "bought", label: "Most bought", help: "Two or more fund houses increased their holding, and more bought than sold. Ranked by the number of fund houses buying.",
+    { id: "bought", label: "Most bought", short: "2+ houses added, more buying than selling", help: "Two or more fund houses increased their holding, and more bought than sold. Ranked by the number of fund houses buying.",
       test: (m) => m.hb >= 2 && m.hb > m.hs, sort: (a, b) => b.m.hb - a.m.hb || b.m.flow - a.m.flow },
-    { id: "sold", label: "Most sold", help: "Two or more fund houses cut their holding, and more sold than bought. Ranked by the number of fund houses selling.",
+    { id: "sold", label: "Most sold", short: "2+ houses cut, more selling than buying", help: "Two or more fund houses cut their holding, and more sold than bought. Ranked by the number of fund houses selling.",
       test: (m) => m.hs >= 2 && m.hs > m.hb, sort: (a, b) => b.m.hs - a.m.hs || a.m.flow - b.m.flow },
-    { id: "new", label: "New entries", help: "Two or more schemes bought the stock for the first time last month, often a sign that funds are discovering it.",
+    { id: "new", label: "New entries", short: "2+ schemes bought it for the first time", help: "Two or more schemes bought the stock for the first time last month, often a sign that funds are discovering it.",
       test: (m) => m.new >= 2, sort: (a, b) => b.m.new - a.m.new || b.m.score - a.m.score },
-    { id: "accum", label: "Buying the dip", help: "Funds added 3% or more to their shares while the price fell or went nowhere over the same month. Big money may be accumulating.",
+    { id: "accum", label: "Buying the dip", short: "Funds added 3%+ while the price fell or went nowhere", help: "Funds added 3% or more to their shares while the price fell or went nowhere over the same month. Big money may be accumulating.",
       test: (m) => m.hb >= 2 && m.chg != null && m.chg >= 3 && m.px != null && m.px <= 0, sort: (a, b) => b.m.chg - a.m.chg },
-    { id: "dist", label: "Selling into strength", help: "Funds cut their shares by 3% or more while the price rose 3% or more over the same month. A warning sign even if the chart looks strong.",
+    { id: "dist", label: "Selling into strength", short: "Funds cut 3%+ while the price rose 3%+", help: "Funds cut their shares by 3% or more while the price rose 3% or more over the same month. A warning sign even if the chart looks strong.",
       test: (m) => m.hs >= 2 && m.chg != null && m.chg <= -3 && m.px != null && m.px >= 3, sort: (a, b) => b.m.px - a.m.px },
     { id: "sectors", label: "Sector flows" },
     { id: "funds", label: "Fund moves" },
   ];
-  const state = { tab: store.get("ff-tab", "picks"), cap: store.get("ff-cap", "all"), sort: null, dir: -1 };
+  const state = { tab: store.get("ff-tab", "picks"), cap: store.get("ff-cap", "all"), liq: store.get("ff-liq", true), sort: null, dir: -1, limit: 50, hiSec: null };
+  $("#ffRules").innerHTML = TABS.filter((t) => t.help).map((t) => `<dt>${esc(t.label)}</dt><dd>${esc(t.help)}</dd>`).join("")
+    + "<dt>Sector flows</dt><dd>Net value of shares the tracked funds bought or sold in each sector (change in shares × today's price). Sectors with fewer than 3 stocks are left out.</dd>";
   if (!TABS.some((t) => t.id === state.tab)) state.tab = "picks";
-  const capOk = (r) => state.cap === "all" || (state.cap === "LC" ? r.cap === "LC" : state.cap === "MC" ? r.cap === "MC" : r.cap === "SC" || r.cap === "MI");
+  const good = (r) => !state.liq || !(window.Kestrel.rules && Kestrel.rules.good) || Kestrel.rules.good(r);
+  const capOk = (r) => good(r) && (state.cap === "all" || (state.cap === "LC" ? r.cap === "LC" : state.cap === "MC" ? r.cap === "MC" : r.cap === "SC" || r.cap === "MI"));
 
   function renderTabs() {
     $("#ffTabs").innerHTML = TABS.map((t) => `<button type="button" role="tab" class="ff-tab" data-tab="${t.id}" aria-selected="${t.id === state.tab}">${t.label}${t.test ? ` <small>${rows.filter((x) => t.test(x.m) && capOk(x.r)).length}</small>` : ""}</button>`).join("");
@@ -125,35 +128,46 @@
     ["stock", "Stock", (x) => x.r.ticker, "l"],
     ["score", "Fund score", (x) => x.m.score],
     ["chart", "Chart today", (x) => (x.m.kind ? 10 : 0) + x.r.stage2, "l"],
-    ["houses", "Fund houses ▲ / ▼", (x) => x.m.hb - x.m.hs, "c"],
-    ["chg", "Fund shares 1M", (x) => x.m.chg ?? -1e9],
+    ["houses", "Houses bought / sold", (x) => x.m.hb - x.m.hs, "c"],
+    ["chg", "Shares held, 1M", (x) => x.m.chg ?? -1e9],
     ["flow", "Net bought", (x) => x.m.flow],
     ["stake", "Funds own", (x) => x.m.stake ?? -1],
-    ["px", "Price same month", (x) => x.m.px ?? -1e9],
-    ["spark", "3 months", null, "c"],
+    ["px", "Price, that month", (x) => x.m.px ?? -1e9],
+    ["spark", "Price, 3M", null, "c"],
   ];
+  const capTag = (r) => r.cap ? `<span class="cap ${r.cap}">${r.cap === "MI" ? "Mic" : r.cap}</span>` : "";
+  const chgTxt = (m) => m.chg == null ? "--" : Math.abs(m.chg) > 999 ? (m.chg > 0 ? "> +999%" : "< −999%") : sgn(m.chg);
+  const cardHtml = ({ r, m }) => `<button type="button" class="ff-scard" data-open="${esc(r.ticker)}">
+      <span class="t"><b>${esc(r.ticker)}</b> ${capTag(r)}</span>${scorePill(m.score)}
+      <span class="n">${esc(r.name || "")} · <span class="ff-chart ${m.chartTone}">${m.chart}</span></span>
+      <span class="f"><span class="pos">▲${m.hb}</span> <span class="neg">▼${m.hs}</span> of ${m.houses} houses · <span class="${cls(m.chg)}">${chgTxt(m)}</span> shares · <span class="${cls(m.flow)}">${crore(Math.abs(m.flow))}</span> ${m.flow < 0 ? "sold" : "bought"}</span></button>`;
   const scorePill = (s) => `<span class="ff-score ${s >= 65 ? "hi" : s >= 45 ? "mid" : "lo"}">${s}</span>`;
   function rowHtml({ r, m }) {
     return `<tr data-open="${esc(r.ticker)}" tabindex="0">
-      <td class="l"><b class="tk">${esc(r.ticker)}</b><small class="ff-name">${esc(r.name || "")}</small></td>
+      <td class="l"><b class="tk">${esc(r.ticker)}</b> ${capTag(r)}<small class="ff-name">${esc(r.name || "")}</small></td>
       <td>${scorePill(m.score)}</td>
       <td class="l"><span class="ff-chart ${m.chartTone}">${m.chart}</span></td>
       <td class="c"><span class="pos">▲${m.hb}</span> <span class="neg">▼${m.hs}</span> <small class="muted">of ${m.houses}</small></td>
-      <td class="${cls(m.chg)}">${m.chg == null ? "--" : Math.abs(m.chg) > 999 ? (m.chg > 0 ? "> +999%" : "< −999%") : sgn(m.chg)}</td>
+      <td class="${cls(m.chg)}">${chgTxt(m)}</td>
       <td class="${cls(m.flow)}">${crore(m.flow)}</td>
       <td>${m.stake == null ? "--" : nf(m.stake, 1) + "%"}</td>
       <td class="${cls(m.px)}">${sgn(m.px)}</td>
       <td class="c">${spark(r.ticker)}</td></tr>`;
   }
+  let lastList = [];
   function renderList(tab) {
     let list = rows.filter((x) => tab.test(x.m) && capOk(x.r));
     if (state.sort) { const c = COLS.find((c) => c[0] === state.sort); list.sort((a, b) => { const va = c[2](a), vb = c[2](b); return (va > vb ? 1 : va < vb ? -1 : 0) * state.dir; }); }
     else list.sort(tab.sort);
-    const shown = list.slice(0, 150);
-    return `<p class="ff-help">${esc(tab.help)}</p>
-      ${list.length ? `<div class="table-wrap ff-tw"><table class="grid ff-grid"><thead><tr class="cols">${COLS.map((c) => `<th class="${c[3] || ""}">${c[2] ? `<button type="button" class="ff-sort" data-sort="${c[0]}">${c[1]}${state.sort === c[0] ? (state.dir < 0 ? " ↓" : " ↑") : ""}</button>` : c[1]}</th>`).join("")}</tr></thead>
+    lastList = list;
+    const shown = list.slice(0, state.limit);
+    return `<p class="ff-help">${esc(tab.short)} · <a href="#ffHow" data-how>how it's scored</a></p>
+      ${list.length ? `<div class="ff-meta"><span><b>${list.length}</b> stocks</span><span><button type="button" class="chip" id="ffCopy">⧉ Copy tickers</button> <button type="button" class="chip" id="ffXls">⤓ Excel</button></span></div>
+      <div class="table-wrap ff-tw"><table class="grid ff-grid"><thead><tr class="cols">${COLS.map((c) => `<th class="${c[3] || ""}">${c[2] ? `<button type="button" class="ff-sort" data-sort="${c[0]}">${c[1]}${state.sort === c[0] ? (state.dir > 0 ? " ▲" : " ▼") : ""}</button>` : c[1]}</th>`).join("")}</tr></thead>
       <tbody>${shown.map(rowHtml).join("")}</tbody></table></div>
-      <p class="caption">${list.length} stocks${list.length > shown.length ? `, showing the first ${shown.length}` : ""}. Tap a stock to see what each fund house did. “Net bought” values the change in fund shares at today's price.</p>`
+      <div class="ff-scards">${shown.map(cardHtml).join("")}</div>
+      ${list.length > shown.length ? `<p class="ff-more"><button type="button" class="btn" id="ffMore">Show more (${Math.min(50, list.length - shown.length)} of ${list.length - shown.length} left)</button></p>` : ""}
+      <p class="caption">Tap a stock to see what each fund house did.</p>`
       : '<p class="ff-empty">No stocks match right now.</p>'}`;
   }
   function renderSectors() {
@@ -161,7 +175,7 @@
     return `<p class="ff-help">Net value of shares the tracked funds bought or sold in each sector last month (change in shares × today's price). Tap a stock to see the fund houses behind it.</p>
       <div class="ff-secs">${sectors.map((x) => {
         const w = Math.abs(x.flow) / max * 50, top = x.top.sort((a, b) => x.flow >= 0 ? b[1] - a[1] : a[1] - b[1]).slice(0, 4);
-        return `<div class="ff-sec"><div class="ff-sec-h"><b>${esc(x.name)}</b><span class="${cls(x.flow)}">${crore(x.flow)}</span></div>
+        return `<div class="ff-sec${state.hiSec === x.name ? " hi" : ""}" data-secname="${esc(x.name)}"><div class="ff-sec-h"><b>${esc(x.name)}</b><span class="${cls(x.flow)}">${crore(x.flow)}</span></div>
           <div class="ff-bar"><i class="${x.flow >= 0 ? "pos" : "neg"}" style="${x.flow >= 0 ? "left:50%" : `left:${50 - w}%`};width:${w}%"></i></div>
           <div class="ff-sec-f"><small>▲${x.buy} stocks bought · ▼${x.sell} sold</small><span>${top.map(([t, f]) => `<button type="button" class="chip" data-open="${esc(t)}">${esc(t)} <small class="${cls(f)}">${crore(f)}</small></button>`).join("")}</span></div></div>`;
       }).join("")}</div>`;
@@ -184,9 +198,11 @@
   async function render() {
     renderTabs();
     const tab = TABS.find((t) => t.id === state.tab);
-    $("#ffCaps").hidden = !tab.test;
+    $("#ffOpts").hidden = !tab.test;
+    $("#ffLiq").setAttribute("aria-pressed", String(state.liq));
     $$("#ffCaps button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cap === state.cap)));
     $("#ffBody").innerHTML = tab.test ? renderList(tab) : tab.id === "sectors" ? renderSectors() : await renderFunds();
+    if (tab.id === "sectors" && state.hiSec) { const el = $(`.ff-sec.hi`); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
   }
 
   // ---------- one stock: what each fund house did ----------
@@ -219,18 +235,21 @@
       ${m ? `<div class="ff-kpis">
         <div><b>${scorePill(m.score)}</b><span>fund score</span></div>
         <div><b>${m.houses}</b><span>fund houses hold it</span></div>
-        <div><b><span class="pos">▲${m.hb}</span> <span class="neg">▼${m.hs}</span></b><span>houses bought / sold</span></div>
-        <div><b class="${cls(m.chg)}">${sgn(m.chg)}</b><span>fund shares, 1 month</span></div>
-        <div><b>${m.stake == null ? "--" : nf(m.stake, 2) + "%"}</b><span>of the company</span></div>
+        <div><b><span class="pos">▲${m.hb}</span> <span class="neg">▼${m.hs}</span></b><span>houses ▲ bought ▼ sold</span></div>
+        <div><b class="${cls(m.chg)}">${sgn(m.chg)}</b><span>shares held, 1M</span></div>
+        <div><b>${m.stake == null ? "--" : nf(m.stake, 2) + "%"}</b><span>owned by funds</span></div>
         <div><b class="${cls(m.flow)}">${crore(m.flow)}</b><span>net bought</span></div></div>
         <p class="ff-read">${readOut(m, r)}</p>` : `<p>None of the tracked schemes held ${esc(t)} at the end of ${monthName(mf.month)}.</p>`}
       ${houses.length ? `<h4 class="ff-h4">What each fund house did in ${monthName(mf.month)}</h4>
-      <div class="ff-houses">${houses.map((h) => { const [lab, tone] = didLabel(h); const name = H[h[0]]; const sl = schemeLines(name);
+      ${(() => { const one = (h) => { const [lab, tone] = didLabel(h); const name = H[h[0]]; const sl = schemeLines(name);
         return `<details class="ff-house"><summary><b>${esc(name)}</b><span class="ff-did ${tone}">${lab}</span>
           <span class="ff-hq">${h[2] ? qtyFmt(h[2]) + " shares" : "0 shares"}${h[4] != null && h[4] !== h[2] ? ` <small class="muted">(was ${qtyFmt(h[4])})</small>` : ""}</span>
           <span class="ff-hs">${h[1]} scheme${h[1] === 1 ? "" : "s"}${h[9] ? ` · up to ${nf(h[9], 2)}% of a scheme` : ""}${h[5] ? ` · ${h[5]} new` : ""}${h[6] ? ` · ${h[6]} sold out` : ""}</span></summary>
-          ${sl ? `<ul>${sl}</ul>` : '<p class="caption">Scheme details are listed for the 30 largest holders only.</p>'}</details>`; }).join("")}</div>` : ""}
-      <p class="caption">Shares are adjusted for bonus issues and splits. Changes only count schemes that appear in both months' files. Values use today's price.</p>
+          ${sl ? `<ul>${sl}</ul>` : '<p class="caption">Scheme details are listed for the 30 largest holders only.</p>'}</details>`; };
+        const grp = { pos: [], neg: [], "": [] }; houses.forEach((h) => grp[didLabel(h)[1]].push(h));
+        return [["pos", "Bought"], ["neg", "Sold"]].map(([k, lab]) => grp[k].length ? `<h5 class="ff-grp ${k}">${lab} (${grp[k].length})</h5><div class="ff-houses">${grp[k].map(one).join("")}</div>` : "").join("")
+          + (grp[""].length ? `<details class="ff-steady"><summary>Held steady (${grp[""].length})</summary><div class="ff-houses">${grp[""].map(one).join("")}</div></details>` : ""); })()}` : ""}
+      <p class="caption">Changes only count schemes that appear in both months' files. Values use today's price.</p>
       </div><div class="modal-foot"><a class="btn primary" href="screener.html?stock=${encodeURIComponent(t)}">Open chart and checklist</a></div>`;
     modal.hidden = false;
     $("[data-close]", box).focus();
@@ -256,8 +275,16 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-close]") || t === modal) return close();
-    const tab = t.closest("[data-tab]"); if (tab) { state.tab = tab.dataset.tab; state.sort = null; store.set("ff-tab", state.tab); return render(); }
-    const cap = t.closest("[data-cap]"); if (cap) { state.cap = cap.dataset.cap; store.set("ff-cap", state.cap); return render(); }
+    const tab = t.closest("[data-tab]"); if (tab) { state.tab = tab.dataset.tab; state.sort = null; state.limit = 50; state.hiSec = null; store.set("ff-tab", state.tab); return render(); }
+    const sc = t.closest("[data-sec]"); if (sc) { state.tab = "sectors"; state.hiSec = sc.dataset.sec; render(); $("#ffTabs").scrollIntoView({ block: "start", behavior: "smooth" }); return; }
+    if (t.closest("[data-how]")) { e.preventDefault(); $("#ffHow").open = true; $("#ffHow").scrollIntoView({ behavior: "smooth" }); return; }
+    if (t.id === "ffLiq") { state.liq = !state.liq; store.set("ff-liq", state.liq); state.limit = 50; return render(); }
+    if (t.id === "ffMore") { state.limit += 50; return render(); }
+    if (t.id === "ffCopy") return copyText(lastList.map((x) => "NSE:" + x.r.ticker).join(","), `${lastList.length} tickers copied (TradingView format)`);
+    if (t.id === "ffXls") return exportList();
+    const sg = t.closest("[data-sug]"); if (sg) { hideSug(); look.value = sg.dataset.sug; return openStock(sg.dataset.sug); }
+    const cap = t.closest("[data-cap]"); if (cap) { state.cap = cap.dataset.cap; state.limit = 50; store.set("ff-cap", state.cap); return render(); }
+    if (!t.closest(".ff-look")) hideSug();
     const so = t.closest("[data-sort]"); if (so) { const k = so.dataset.sort; state.dir = state.sort === k ? -state.dir : -1; state.sort = k; return render(); }
     const op = t.closest("[data-open]"); if (op && !t.closest("a")) return openStock(op.dataset.open);
   });
@@ -270,9 +297,42 @@
     if (e.target.id === "ffScheme") { state.scheme = +e.target.value; render(); }
   });
   const look = $("#ffLook");
-  $("#ffLookList").innerHTML = rows.map((x) => `<option value="${esc(x.r.ticker)}">${esc(x.r.name || "")}</option>`).join("");
+  const sug = $("#ffSug");
+  function hideSug() { sug.hidden = true; look.setAttribute("aria-expanded", "false"); }
+  function matches(q) {
+    q = q.trim().toUpperCase(); if (!q) return [];
+    const a = rows.filter((x) => x.r.ticker.startsWith(q)), b = rows.filter((x) => !x.r.ticker.startsWith(q) && ((x.r.name || "").toUpperCase().includes(q) || x.r.ticker.includes(q)));
+    return [...a.sort((x, y) => x.r.ticker.length - y.r.ticker.length), ...b].slice(0, 8);
+  }
+  look.addEventListener("input", () => {
+    const m = matches(look.value);
+    sug.innerHTML = m.map((x) => `<button type="button" role="option" data-sug="${esc(x.r.ticker)}"><span class="t">${esc(x.r.ticker)}</span><span>${esc(x.r.name || "")}</span></button>`).join("");
+    sug.hidden = !m.length; look.setAttribute("aria-expanded", String(!!m.length));
+  });
+  look.addEventListener("keydown", (e) => {
+    const bs = $$("button", sug); if (sug.hidden || !bs.length) return;
+    let i = bs.findIndex((b) => b.classList.contains("hl"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); i = e.key === "ArrowDown" ? Math.min(bs.length - 1, i + 1) : Math.max(0, i - 1); bs.forEach((b, j) => b.classList.toggle("hl", j === i)); }
+    else if (e.key === "Enter" && i >= 0) { e.preventDefault(); bs[i].click(); }
+    else if (e.key === "Escape") hideSug();
+  });
+  function toast(msg) { const d = document.createElement("div"); d.className = "toast"; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 1800); }
+  async function copyText(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { prompt("Copy:", text); } }
+  let xlsxP = null;
+  const loadXLSX = () => window.XLSX ? Promise.resolve(window.XLSX) : (xlsxP = xlsxP || new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; sc.onload = () => res(window.XLSX); sc.onerror = () => { xlsxP = null; rej(new Error("xlsx")); }; document.head.appendChild(sc); }));
+  async function exportList() {
+    const tab = TABS.find((t) => t.id === state.tab);
+    const aoa = [["Ticker", "Company", "Cap", "Sector", "Fund score", "Chart today", "Houses bought", "Houses sold", "Houses holding", "Shares held 1M %", "Net bought (Rs Cr)", "Funds own %", "Price that month %", "Price (Rs)"],
+      ...lastList.map(({ r, m }) => [r.ticker, r.name || "", r.cap || "", r.sector || "", m.score, m.chart, m.hb, m.hs, m.houses, m.chg == null ? "" : +m.chg.toFixed(2), +m.flow.toFixed(1), m.stake ?? "", m.px == null ? "" : +m.px.toFixed(2), r.price])];
+    const name = `kestrel-funds-${tab ? tab.id : "list"}-${mf.month}`;
+    try { const X = await loadXLSX(); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(aoa), "Kestrel"); X.writeFile(wb, name + ".xlsx"); toast("Excel file downloaded"); }
+    catch (e) {
+      const csv = aoa.map((r) => r.map((v) => { const c = String(v ?? ""); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(",")).join("\n");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name + ".csv"; document.body.appendChild(a); a.click(); a.remove(); toast("Saved as CSV");
+    }
+  }
   $("#ffLookForm").addEventListener("submit", (e) => {
-    e.preventDefault();
+    e.preventDefault(); hideSug();
     const q = look.value.trim().toUpperCase();
     const hit = byT.get(q) ? q : (rows.find((x) => (x.r.name || "").toUpperCase().includes(q)) || {}).r?.ticker;
     if (hit) openStock(hit); else look.setCustomValidity("No stock found"), look.reportValidity(), setTimeout(() => look.setCustomValidity(""), 1500);

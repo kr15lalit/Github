@@ -34,36 +34,46 @@
 
   <section class="page-hero ff-hero">
     <div class="inner wide">
-      <div class="kicker" style="color:#9a9aa8">Fund Flows · <span id="ffDate">Loading…</span></div>
-      <h1>What <span class="grad-text">mutual funds</span> bought and sold</h1>
-      <p class="hero-sub" id="ffCover">Loading the latest month-end portfolios…</p>
-      <p class="hero-sub ff-lag">Funds publish their holdings about 10 days after each month ends, so this is 10–40 days old. Use it to confirm a chart, not on its own.</p>
+      <h1>Mutual fund flows <span class="ff-when" id="ffDate">Loading…</span></h1>
+      <span class="ff-age">Holdings are 10–40 days old</span>
     </div>
   </section>
 
   <main id="main-content" class="ff">
     <div class="ff-cards" id="ffCards"></div>
     <form class="ff-look" id="ffLookForm" role="search">
-      <label for="ffLook">Look up a stock: which fund houses bought or sold it</label>
-      <div><input id="ffLook" list="ffLookList" autocomplete="off" placeholder="e.g. HDFCBANK" /><datalist id="ffLookList"></datalist><button class="btn primary" type="submit">Show</button></div>
+      <label for="ffLook">Fund activity for a stock</label>
+      <div class="ff-look-in"><input id="ffLook" autocomplete="off" placeholder="Ticker or company, e.g. HDFCBANK" role="combobox" aria-expanded="false" aria-controls="ffSug" aria-autocomplete="list" /><button class="btn primary" type="submit">Show</button>
+      <div class="suggest ff-sug" id="ffSug" role="listbox" hidden></div></div>
     </form>
-    <div class="ff-tabs" id="ffTabs" role="tablist" aria-label="Fund flow lists"></div>
-    <div class="seg ff-caps" id="ffCaps" role="group" aria-label="Market cap">
-      <button type="button" data-cap="all">All</button><button type="button" data-cap="LC">Large</button><button type="button" data-cap="MC">Mid</button><button type="button" data-cap="SC">Small</button>
+    <div class="ff-bar-row">
+      <div class="ff-tabs" id="ffTabs" role="tablist" aria-label="Fund flow lists"></div>
+      <div class="ff-opts" id="ffOpts">
+        <div class="seg ff-caps" id="ffCaps" role="group" aria-label="Market cap">
+          <button type="button" data-cap="all">All</button><button type="button" data-cap="LC">Large</button><button type="button" data-cap="MC">Mid</button><button type="button" data-cap="SC">Small</button>
+        </div>
+        <button type="button" class="btn liq-tg" id="ffLiq" aria-pressed="true" title="Hide micro caps and stocks that traded under ₹10 Cr in the last session">Hide illiquid</button>
+      </div>
     </div>
     <section id="ffBody" aria-live="polite"><p class="caption">Loading…</p></section>
-    <details class="ff-how">
-      <summary>How the fund score works</summary>
-      <p>The fund conviction score (0–100) only uses the fund data, not the chart:</p>
-      <ul>
-        <li><b>Spread of buying (up to 30):</b> how many different fund houses increased their holding. Fund houses are counted once, however many schemes they run.</li>
-        <li><b>Size of the bet (up to 15):</b> the biggest weight the stock has in any one scheme (3% or more scores full).</li>
-        <li><b>Fresh buying (up to 15):</b> schemes that bought it for the first time.</li>
-        <li><b>Growth in shares held (up to 20):</b> the 1-month change in shares held by the funds we track.</li>
-        <li><b>Room to grow (up to 15):</b> scores higher when funds own little of the company, lower when it is already crowded.</li>
-        <li><b>Selling takes points off:</b> fund houses cutting, and a fall in shares held.</li>
-      </ul>
-      <p>“Funds + chart” adds today's chart: the stock must also fit the pullback or breakout rules, or be in a strong uptrend. Stocks shown match fixed rules and are not recommendations.</p>
+    <details class="ff-how" id="ffHow">
+      <summary>How this page works</summary>
+      <h4>Where the data comes from</h4>
+      <p>Month-end portfolios that fund houses publish about 10 days after each month ends, so the holdings are 10–40 days old. Use them to confirm a chart, not on their own. Only actively managed equity and hybrid schemes count: index funds, ETFs, arbitrage and debt funds are left out. “Net bought” values the change in shares held at today's price. Shares are adjusted for bonus issues and splits.</p>
+      <p id="ffWho"></p>
+      <h4>The fund score (0–100)</h4>
+      <p>It uses only the fund data, not the chart.</p>
+      <table class="ff-pts"><thead><tr><th>Part</th><th>Points</th></tr></thead><tbody>
+        <tr><td>Spread of buying: how many different fund houses added (each house counted once)</td><td>up to 30</td></tr>
+        <tr><td>Growth in shares held over the month</td><td>up to 20</td></tr>
+        <tr><td>Size of the bet: the biggest weight in any one scheme (3%+ scores full)</td><td>up to 15</td></tr>
+        <tr><td>Fresh buying: schemes buying it for the first time</td><td>up to 15</td></tr>
+        <tr><td>Room to grow: higher when funds own little of the company</td><td>up to 15</td></tr>
+        <tr><td>Selling: houses cutting, and a fall in shares held</td><td>points off</td></tr>
+      </tbody></table>
+      <h4>What each list means</h4>
+      <dl class="ff-rules" id="ffRules"></dl>
+      <p class="caption">Stocks shown match fixed rules and are not recommendations.</p>
     </details>
   </main>
   <div class="modal-back" id="ffModal" hidden><div class="modal ff-modal" role="dialog" aria-modal="true" aria-labelledby="ffModalTitle" id="ffModalBox"></div></div>
