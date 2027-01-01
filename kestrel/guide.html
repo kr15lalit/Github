@@ -92,7 +92,7 @@
       <!-- ===================================================== -->
       <section id="market">
         <h2><span class="num">02</span>Step 1 · Check market health</h2>
-        <p>The seven tiles at the top of the screener measure <strong>breadth</strong>: how many stocks are participating. Indices like the Nifty can rise on a few heavyweights while most stocks fall. Breadth shows what's really happening underneath.</p>
+        <p>Tap <span class="k">Market Health</span> in the Screener's toolbar to show seven tiles that measure <strong>breadth</strong>: how many stocks are participating. Indices like the Nifty can rise on a few heavyweights while most stocks fall. Breadth shows what's really happening underneath.</p>
         <table class="gt">
           <thead><tr><th>Tile</th><th>What it measures</th><th>How to read it</th></tr></thead>
           <tbody>
@@ -158,29 +158,39 @@
       <!-- ===================================================== -->
       <section id="sectors">
         <h2><span class="num">04</span>Step 2 · Find the strong sectors</h2>
-        <p>Switch the toolbar from <span class="k">Stocks</span> to <span class="k">Sectors</span>. Sectors are ranked by a blend of average RS and how many of their stocks are above the 20 and 200 EMAs.</p>
+        <p>Open <a href="screener.html?view=sectors">Sectors</a> in the top menu. It has two groups of tabs: <b>NSE sectors</b> (the official sector indices) and <b>Industries</b> (built from the stocks in our screener, finer-grained).</p>
+        <h3>NSE sectors · Scorecard</h3>
+        <p>The page opens here. Each NSE sector index, with the Nifty 500 as the benchmark. Choose Sectors, Themes or All, a period (1D to 1Y), and whether to see the return itself or the gap <b>vs Nifty 500</b> in percentage points.</p>
+        <ul>
+          <li><b>Trend</b>: Strong, Rising, Fading or Weak, from its 3-month and 1-year returns against the Nifty 500. Tap a chip (Strong, Rising…) to show only those; <b>Changed</b> lists sectors whose trend is different from a month ago.</li>
+          <li><b>Rotation</b>: which quadrant of the Rotation chart it is in (below).</li>
+          <li><b>P/E vs its usual</b>: today's P/E and how far it is above or below its own median since December 2024 (about 2 years of sessions). Well above usual = the market is already paying up for the sector.</li>
+          <li>The <b>Technicals</b> switch under the table shows each index's distance from its averages and RSI instead. Tap a sector to open its chart.</li>
+        </ul>
+        <h3>NSE sectors · Rotation chart</h3>
+        <p>Each dot is a sector index. <b>Right</b> = stronger than the Nifty 500; <b>up</b> = that strength is growing. Sectors tend to travel clockwise: <b>Improving → Leading → Weakening → Lagging</b>. Tap a sector (on the chart or in the list beside it) to see its path over the last 5 weeks. Improving is often where new leaders first appear; Weakening is often where rallies tire.</p>
+        <h3>Industries · Table</h3>
+        <p>Industries with at least 3 liquid stocks (no micro caps, ₹10 Cr+ traded), ranked by a blend of average RS and how many of their stocks are above the 20 and 200 EMAs.</p>
         <table class="gt">
           <thead><tr><th>Column</th><th>What to look for</th></tr></thead>
           <tbody>
-            <tr><td><b>Rank</b></td><td>Top 5–10 = where strength is. Notice sectors climbing the ranks week after week.</td></tr>
-            <tr><td><b>Avg 1D%</b></td><td>Today's move. Useful for spotting rotation days, but don't over-weight one day.</td></tr>
+            <tr><td><b>Rank</b></td><td>Top 5–10 = where strength is. Notice industries climbing the ranks week after week.</td></tr>
+            <tr><td><b>1D%</b></td><td>Today's average move. Useful for spotting rotation days, but don't over-weight one day.</td></tr>
             <tr><td><b>Avg RS</b></td><td>Average relative-strength rank of its stocks. Above 60 = the group outperforms.</td></tr>
-            <tr><td><b>% &gt; 20 EMA / % &gt; 200 EMA</b></td><td>Breadth inside the sector. Healthy groups have most stocks above both.</td></tr>
+            <tr><td><b>RS change 1W</b></td><td>How much that average rank moved in 5 sessions. Rising = the group is gaining leadership. Sort on it to find groups turning up.</td></tr>
+            <tr><td><b>% above 20 EMA / 200 EMA</b></td><td>Breadth inside the group. Healthy groups have most stocks above both.</td></tr>
             <tr><td><b>Adv / Dec</b></td><td>Stocks up vs down today.</td></tr>
-            <tr><td><b>Turnover share</b></td><td>The sector's share of all money traded. A rising share means attention and money are moving in.</td></tr>
-            <tr><td><b>CMF</b></td><td>Average Chaikin Money Flow. Positive = buying pressure (closes near the day's highs on volume).</td></tr>
             <tr><td><b>Breakouts</b></td><td>How many of its stocks broke out recently. Several at once is a strong sign of a group move.</td></tr>
-            <tr><td><b>Leaders by RS</b></td><td>Its three strongest stocks. Click one to open its chart.</td></tr>
+            <tr><td><b>Leaders by RS</b></td><td>Its three strongest stocks. Tap one to open its chart.</td></tr>
           </tbody>
         </table>
-        <p>Click a sector's name to screen just its stocks. Strong stocks in strong sectors are the best odds.</p>
-        <h3>Sector dashboards</h3>
-        <p>The tabs above the sector table switch between four views:</p>
+        <p>Tap an industry to screen just its stocks. Strong stocks in strong groups are the best odds.</p>
+        <h3>Industries · Money flow</h3>
+        <p>The last 10 sessions for each industry, sorted by the <b>5-day</b> figure. Switch between three measures:</p>
         <ul>
-          <li><b>Rotation table</b>: the ranked table above.</li>
-          <li><b>Money flow</b>: a heatmap of the last 15 sessions. <b>A/D net turnover</b> = (money traded in rising stocks − money in falling stocks) ÷ the sector's turnover, from −100 to +100. Green runs mean money keeps going into the winners. <b>Turnover vs 9-day avg</b> shows unusual activity: above 1x means more money than normal is moving through the sector.</li>
-          <li><b>CMF heatmap</b>: the sector's average Chaikin Money Flow today, 1 week, 2 weeks and 1 month ago, with a Rising / Falling / Flat trend. Sectors turning from red to green are being accumulated.</li>
-          <li><b>RS leadership</b>: each sector's average RS rank now versus 5 sessions ago. Long green bars = sectors gaining leadership; red = leadership fading.</li>
+          <li><b>Net turnover</b> = (money traded in rising stocks − money in falling stocks) ÷ the group's turnover, from −100 to +100. Green runs mean money keeps going into the winners.</li>
+          <li><b>Turnover vs usual</b>: the day's turnover ÷ its average over the 9 sessions before. Above 1x = more money than normal is moving through the group, in either direction.</li>
+          <li><b>CMF (20)</b>: the group's average Chaikin Money Flow today, 1 week, 2 weeks and 1 month ago, with a Rising / Falling / Flat trend. Groups turning from red to green are being accumulated.</li>
         </ul>
       </section>
 
@@ -189,30 +199,38 @@
         <h2><span class="num">05</span>Step 3 · Scans, filters and the table</h2>
         <h3>Toolbar</h3>
         <ul>
-          <li><b>Market cap / Sector</b> narrow the universe. Large and mid caps move more steadily; micro caps move faster, fail faster, and can be hard to trade in size.</li>
+          <li><b>Filters</b> opens the custom filters (below); the number on it shows how many are active.</li>
+          <li><b>Hide illiquid</b> (on by default) leaves out micro caps and stocks trading under ₹10 Cr a day. Switch it off to see every stock.</li>
+          <li><b>Market cap / Sector</b> narrow the universe. Sector is a multi-select: tick several (type in the box to find one). Large and mid caps move more steadily; micro caps move faster, fail faster, and can be hard to trade in size.</li>
           <li><b>Daily / Weekly</b> recalculates every indicator on weekly bars. Weekly removes day-to-day noise: a stock that looks good on both is far more convincing.</li>
-          <li><b>Sector</b> is a multi-select: tick several sectors (type in the box to find one).</li>
+          <li><b>Table / Cards / Charts / Map</b> switch how results are shown: a sortable table, one card per stock, a grid of small charts, or a map of the market.</li>
+          <li><b>Columns</b> hides column groups you don't use and holds the <b>Display settings</b> (below). The bar above the table jumps to a column group.</li>
+          <li><b>My filters</b> saves and reopens your screens; <b>Watchlists</b> holds your lists and <b>My data</b> (export or delete).</li>
           <li><b>Market Health</b> shows or hides the breadth tiles. Click a tile to see its history, and switch the history between all stocks and large, mid, small or micro caps.</li>
-          <li><b>Index tiles</b> (Nifty 50, Bank Nifty…) open that index's chart.</li>
-          <li><b>Columns</b> hides column groups you don't use and holds the <b>Display settings</b> (below).</li>
+          <li>On a phone, the less-used buttons sit under <b>More ▾</b>.</li>
         </ul>
         <h3>Recommended scans</h3>
-        <p>Click a scan to apply it; click several and they <strong>combine</strong> (a stock must pass all of them).</p>
+        <p>Six scans sit at the top of the Screener; the count on each follows your market-cap, sector and liquidity choices. They already leave out micro caps and stocks under ₹10 Cr turnover. Click a scan to apply it; click several and they <strong>combine</strong> (a stock must pass all of them).</p>
         <table class="gt">
           <thead><tr><th>Scan</th><th>Finds</th><th>Good for</th></tr></thead>
           <tbody>
-            <tr><td><b>EMAs Aligned</b></td><td>Price &gt; 10 &gt; 20 &gt; 50 &gt; 200 EMA</td><td>The cleanest uptrends. A great base for most searches.</td></tr>
-            <tr><td><b>EMAs Converge</b></td><td>10, 20 and 50 EMAs within 2.5% of each other</td><td>"Coiled springs": volatility has contracted; a bigger move often follows. Direction still needs confirming.</td></tr>
-            <tr><td><b>RSI &gt; MA</b></td><td>RSI above 50 and above its own average</td><td>Momentum turning up or accelerating.</td></tr>
-            <tr><td><b>Breakout stocks</b></td><td>Closed above a 40-session base in the last 20 sessions</td><td>Fresh moves. Check BO gain% (how far it already ran) and BO vol (how convincing).</td></tr>
-            <tr><td><b>Crossed Pivot</b></td><td>Trading above the daily pivot point</td><td>Short-term strength; pair with a trend scan.</td></tr>
-            <tr><td><b>IPO stocks</b></td><td>Listed within roughly the last year</td><td>New companies often make their biggest moves early (and are volatile).</td></tr>
-            <tr><td><b>Fractal Breakout</b></td><td>Closed above the most recent "up-fractal" high</td><td>Breaks of the latest swing high, a short-term trend continuation signal.</td></tr>
-            <tr><td><b>Darvas Box</b></td><td>Broke out of a tight 20-session box (under 15% tall) near 52-week highs</td><td>Nicolas Darvas's method: strong stocks pausing in tight boxes, then breaking up.</td></tr>
-            <tr><td><b>Stage 2 (6+/7)</b></td><td>Stage 2 score of 6 or 7</td><td>Confirmed uptrends only.</td></tr>
-            <tr><td><b>RS Leaders</b></td><td>RS rank 80 or above</td><td>The market's top 20% performers.</td></tr>
-            <tr><td><b>Breakout Hold</b></td><td>A candle up 5%+ on at least twice normal volume in the last 6 bars, followed by at least 2 quiet bars that hold above its open, while the stock stays within 25% of its 52-week high, above its 10/20/50 EMAs and above its daily and weekly pivots</td><td>Strong stocks resting after a breakout instead of giving it back. Works on daily and weekly.</td></tr>
-            <tr><td><b>Earnings winners</b></td><td>Rose 5% or more the day before, the day of, or the day after the latest results</td><td>Stocks the market rewarded for their results. Good results plus a strong chart is a powerful mix.</td></tr>
+            <tr><td><b>Pullbacks</b></td><td>Strong stocks in an uptrend that have dipped back to support near their 20-day average</td><td>Lower-risk entries: the stop can sit just below support.</td></tr>
+            <tr><td><b>Breakouts</b></td><td>Fresh breakouts from a base on big volume that still hold above it</td><td>Catching the start of a move. Check BO gain% (how far it already ran) and BO vol (how convincing).</td></tr>
+            <tr><td><b>Tight ranges</b></td><td>An inside day or the narrowest range of 7 days (NR7), in a stock with a Stage 2 score of 5+</td><td>"Coiled" stocks; moves often follow. Direction still needs confirming.</td></tr>
+            <tr><td><b>Stage 2 leaders</b></td><td>Stage 2 score 6 or 7 and RS rank 80+</td><td>Confirmed uptrends that are also among the market's strongest stocks.</td></tr>
+            <tr><td><b>Fresh 52-week highs</b></td><td>Closed higher today within 0.5% of the 52-week high</td><td>New highs are where leaders live.</td></tr>
+            <tr><td><b>Volume spikes</b></td><td>Closed higher on at least twice normal volume</td><td>Big buyers may be stepping in. Check the chart for a breakout or news.</td></tr>
+          </tbody>
+        </table>
+        <p><b>More scans</b> opens the rest, grouped:</p>
+        <table class="gt">
+          <thead><tr><th>Group</th><th>Scans</th></tr></thead>
+          <tbody>
+            <tr><td><b>Trend</b></td><td><b>EMAs Aligned</b> (price &gt; 10 &gt; 20 &gt; 50 &gt; 200 EMA) · <b>+ve EMA slope</b> (100 and 200 EMAs rising, 100 above 200) · <b>Daily + weekly trend</b> · <b>Stage 2 (6+/7)</b></td></tr>
+            <tr><td><b>Strength</b></td><td><b>RS Leaders</b> (RS rank 80+) · <b>RSI &gt; MA</b> (RSI above 50 and above its own average) · <b>Near 52-week high</b> (within 5%)</td></tr>
+            <tr><td><b>Patterns</b></td><td><b>EMAs Converge</b> (10/20/50 within 2.5%) · <b>Darvas Box</b> · <b>Fractal Breakout</b> · <b>Breakout Hold</b> (a 5%+ candle on 2x volume in the last 6 bars, then quiet bars holding above its open) · <b>Monthly tight setup</b></td></tr>
+            <tr><td><b>Funds &amp; results</b></td><td><b>Funds buying</b> · <b>New fund entries</b> · <b>Funds selling</b> · <b>Earnings winners</b> (rose 5%+ around the latest results)</td></tr>
+            <tr><td><b>Other</b></td><td><b>Crossed Pivot</b> (above the daily pivot) · <b>IPO stocks</b> (listed within about a year)</td></tr>
           </tbody>
         </table>
         <h3>Custom filters</h3>
@@ -234,10 +252,10 @@
           <li><b>Volume spike window</b>: compare the latest volume with the average of the previous 3 to 30 bars.</li>
           <li><b>Gain since date</b>: pick a date to add the close on that day and the gain since, e.g. since a market bottom or since you bought.</li>
         </ul>
-        <div class="callout tip"><b>Always add a liquidity filter.</b> Set <b>Turnover ≥ 5–10 ₹ Cr</b> to skip stocks you can't buy or sell easily. Thinly traded stocks produce misleading signals and wide price gaps.</div>
+        <div class="callout tip"><b>Mind liquidity.</b> Keep <b>Hide illiquid</b> on (or set <b>Turnover ≥ 10 ₹ Cr</b>) to skip stocks you can't buy or sell easily. Thinly traded stocks produce misleading signals and wide price gaps.</div>
         <h3>Sorting, sharing, exporting</h3>
         <ul>
-          <li>Click any column header to sort; click again to reverse. The default is the day's biggest gainers.</li>
+          <li>Click any column header to sort; click again to reverse. The default is RS rank, strongest first.</li>
           <li><b>Share active filters</b> copies a link that reopens the exact same screen for anyone.</li>
           <li><b>Copy tickers</b> copies every matching ticker in TradingView format (NSE:TCS,…) to paste into a TradingView watchlist. <b>⤓ Excel</b> downloads the current results as a spreadsheet.</li>
           <li><b>Search</b> (press <span class="k">/</span>) opens any stock's chart: type a name or ticker and press Enter.</li>
@@ -398,13 +416,13 @@
       <!-- ===================================================== -->
       <section id="recipes">
         <h2><span class="num">12</span>Proven recipes</h2>
-        <p>Combine scans and filters, then save each one with <b>My filters → Save current screen</b>. For a complete swing-trading process with one-click screens, a checklist and a position-size calculator, see the <a href="playbook.html">Swing playbook</a>.</p>
+        <p>Combine scans and filters, then save each one with <b>My filters → Save current screen</b>. For a complete swing-trading process with one-click screens, a checklist and a position-size calculator, see the <a href="learn.html#find">swing playbook on Learn</a>.</p>
         <div class="recipes">
-          <div class="rc"><b>Leaders pulling back</b><span class="when">Lower-risk entries in strong trends</span><ol><li>Scans: <i>Stage 2 (6+/7)</i> + <i>RS Leaders</i></li><li>Filter: Max % above 20 EMA = 5</li><li>Filter: Turnover ≥ 10 ₹ Cr</li><li>Sort by RS. Check the chart: quiet volume on the pullback is ideal.</li></ol></div>
-          <div class="rc"><b>Fresh, convincing breakouts</b><span class="when">Catching the start of a move</span><ol><li>Scan: <i>Breakout stocks</i></li><li>Filter: RS rank ≥ 70, Stage 2 ≥ 5</li><li>Sort by <b>BO vol</b>, highest first</li><li>Prefer BO gain% under 5% (still near the breakout point)</li></ol></div>
-          <div class="rc"><b>Coiled springs</b><span class="when">Setups before they break out</span><ol><li>Scan: <i>EMAs Converge</i></li><li>Filters: RS ≥ 70, Within % of 52W high = −15, Above 200 EMA</li><li>Add to a "Setting up" watchlist; act when it breaks out on volume</li></ol></div>
+          <div class="rc"><b>Leaders pulling back</b><span class="when">Lower-risk entries in strong trends</span><ol><li>Scan: <i>Pullbacks</i>, or <i>Stage 2 leaders</i> with the filter Max % above 20 EMA = 5</li><li>Sort by RS. Check the chart: quiet volume on the pullback is ideal.</li></ol></div>
+          <div class="rc"><b>Fresh, convincing breakouts</b><span class="when">Catching the start of a move</span><ol><li>Scan: <i>Breakouts</i></li><li>Filter: RS rank ≥ 70, Stage 2 ≥ 5</li><li>Sort by <b>BO vol</b>, highest first</li><li>Prefer BO gain% under 5% (still near the breakout point)</li></ol></div>
+          <div class="rc"><b>Coiled springs</b><span class="when">Setups before they break out</span><ol><li>Scan: <i>Tight ranges</i> or <i>EMAs Converge</i></li><li>Filters: RS ≥ 70, Within % of 52W high = −15, Above 200 EMA</li><li>Add to a "Setting up" watchlist; act when it breaks out on volume</li></ol></div>
           <div class="rc"><b>Turning up from a base</b><span class="when">Early Stage 2 candidates</span><ol><li>Scan: <i>RSI &gt; MA</i></li><li>Filters: 10×20 EMA cross in last 5 bars, Above 200 EMA</li><li>Check RS history is rising</li></ol></div>
-          <div class="rc"><b>Sector leaders</b><span class="when">Riding group moves</span><ol><li>Sectors view: pick a top-5 sector climbing in rank</li><li>Click it, then sort by RS</li><li>Look for 6–7 Stage 2 scores near 52-week highs</li></ol></div>
+          <div class="rc"><b>Sector leaders</b><span class="when">Riding group moves</span><ol><li>Sectors → Industries table: pick a top-10 group with a rising RS change 1W</li><li>Tap it, then sort by RS</li><li>Look for 6–7 Stage 2 scores near 52-week highs</li></ol></div>
           <div class="rc"><b>Results winners</b><span class="when">Post-earnings strength</span><ol><li>Sort by <b>E-day%</b>, highest first</li><li>Keep those whose +1D% was also positive and Stage 2 ≥ 6</li><li>Watch for an orderly pullback toward the 20 EMA</li></ol></div>
         </div>
       </section>

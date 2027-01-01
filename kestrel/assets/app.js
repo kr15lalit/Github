@@ -23,7 +23,7 @@
   const state = {
     market: "IN", tf: "daily", view: "stocks", cap: [], sector: [], q: "",
     presets: [], filters: { ...DEFAULT_FILTERS }, list: -1,
-    sort: { key: "rs", dir: -1 }, limit: 100, liquid: store.get("liquidOnly", true), vw: store.get("vw", null), secTab: "table", flowMode: "ad",
+    sort: { key: "rs", dir: -1 }, limit: 100, liquid: store.get("liquidOnly", true), vw: store.get("vw", null), secTab: "idx", flowMode: "ad",
     hidden: store.get("hiddenGroups", ["add"]), order: store.get("groupOrder2", []), health: store.get("health2", false),
   };
   let data = null;
@@ -311,7 +311,7 @@
     $("#presetHelp").hidden = sec || !act.length;
     $("#presetHelp").innerHTML = act.map((p) => `<b>${esc(p.label)}:</b> ${esc(p.help)}`).join("<br>") + (act.length ? " Tap a stock for its chart and checklist." : "");
     $("#scrTitle").textContent = sec ? "Sectors" : act.length === 1 ? act[0].label : act.length ? act.length + " scans combined" : "Screener";
-    $("#scrSub").textContent = sec ? "Where money is flowing: sectors ranked by strength and breadth. Tap a sector to see its stocks." : act.length ? "" : "Every " + (state.market === "US" ? "US" : "NSE") + " stock, scored on trend, momentum and strength. Start with a one-tap scan.";
+    $("#scrSub").textContent = sec ? "· where money is flowing" : act.length ? "" : "Every " + (state.market === "US" ? "US" : "NSE") + " stock, scored on trend, momentum and strength. Start with a one-tap scan.";
     $("#feat").hidden = sec;
     if (act.some((p) => !p.featured) && !$("#moreScans").open) { $("#moreScans").open = true; return renderPresets(); }
     document.body.dataset.page = sec ? "sectors" : "screener";
@@ -361,24 +361,28 @@
     return rows;
   }
 
+  const liquidRow = (r) => !window.Kestrel.rules || Kestrel.rules.good(r);
   function sectorAgg() {
-    const base = data.rows.filter((r) => !state.cap.length || state.cap.includes(r.cap));
-    const totalTurn = base.reduce((s, r) => s + r.turnover, 0) || 1;
+    const base = data.rows.filter((r) => liquidRow(r) && r.sector && r.sector !== "Unclassified");
     const by = {};
     base.forEach((r) => { (by[r.sector] = by[r.sector] || []).push(r); });
-    const out = Object.entries(by).map(([sector, rs]) => {
+    const out = Object.entries(by).filter(([, rs]) => rs.length >= 3).map(([sector, rs]) => {
       const n = rs.length, avg = (f) => rs.reduce((s, r) => s + (f(r) ?? 0), 0) / n;
+      const h = rs.filter((r) => r.rsHist && r.rsHist[2] != null && r.rsHist[3] != null);
       const adv = rs.filter((r) => r.chg > 0).length, dec = rs.filter((r) => r.chg < 0).length;
-      return { sector, n, chg: avg((r) => r.chg), rs: avg((r) => r.rs), e20: (rs.filter((r) => r.emas[20]).length / n) * 100, e200: (rs.filter((r) => r.emas[200]).length / n) * 100, adv, dec, turn: (rs.reduce((s, r) => s + r.turnover, 0) / totalTurn) * 100, cmf: avg((r) => r.cmf), bo: rs.filter((r) => r.bo).length, leaders: [...rs].sort((a, b) => (b.rs ?? 0) - (a.rs ?? 0)).slice(0, 3).map((r) => r.ticker) };
+      return { sector, n, chg: avg((r) => r.chg), rs: avg((r) => r.rs), rsChg: h.length ? h.reduce((a, r) => a + r.rsHist[3] - r.rsHist[2], 0) / h.length : 0,
+        e20: (rs.filter((r) => r.emas[20]).length / n) * 100, e200: (rs.filter((r) => r.emas[200]).length / n) * 100, adv, dec, bo: rs.filter((r) => r.bo).length,
+        leaders: [...rs].sort((a, b) => (b.rs ?? 0) - (a.rs ?? 0)).slice(0, 3).map((r) => r.ticker) };
     });
     out.forEach((s) => { s.score = s.rs * 0.5 + s.e20 * 0.25 + s.e200 * 0.25; });
     out.sort((a, b) => b.score - a.score).forEach((s, i) => (s.rank = i + 1));
     return out;
   }
   const SECTOR_COLS = [
-    { k: "rank", label: "Rank", cls: "c" }, { k: "sector", label: "Sector", cls: "l" }, { k: "n", label: "Stocks" },
-    { k: "chg", label: "Avg 1D%" }, { k: "rs", label: "Avg RS" }, { k: "e20", label: "% > 20 EMA" }, { k: "e200", label: "% > 200 EMA" },
-    { k: "adv", label: "Adv / Dec", cls: "c" }, { k: "turn", label: "Turnover share" }, { k: "cmf", label: "CMF (avg)" }, { k: "bo", label: "Breakouts" }, { k: "leaders", label: "Leaders by RS", cls: "l" },
+    { k: "rank", label: "Rank", cls: "c" }, { k: "sector", label: "Industry", cls: "l" }, { k: "n", label: "Stocks" },
+    { k: "chg", label: "1D%" }, { k: "rs", label: "Avg RS" }, { k: "rsChg", label: "RS change 1W", help: "Change in the average RS rank of the group's stocks over the last 5 sessions" },
+    { k: "e20", label: "% above 20 EMA" }, { k: "e200", label: "% above 200 EMA" },
+    { k: "adv", label: "Adv / Dec", cls: "c" }, { k: "bo", label: "Breakouts" }, { k: "leaders", label: "Leaders by RS", cls: "l" },
   ];
   let sectorSort = { key: "rank", dir: 1 };
   function asOfHtml() {
@@ -389,7 +393,7 @@
     return data.provisional ? ` <span class="demo-flag" title="Yahoo hasn't published the official daily bar for ${esc(data.provisional.date)} yet, so it was built from hourly data. Closes may differ slightly from the official close and volume is incomplete. It is replaced automatically on the next refresh.">PROVISIONAL</span>` : "";
   }
   // ---------- sector dashboards: money flow, CMF heatmap, RS leadership ----------
-  const SEC_TABS = [["table", "Rotation table"], ["rrg", "Rotation chart"], ["idx", "Sector scorecard"], ["flow", "Money flow"], ["cmf", "CMF heatmap"], ["lead", "RS leadership"]];
+  const SEC_GROUPS = [["NSE sectors", [["idx", "Scorecard"], ["rrg", "Rotation chart"]]], ["Industries <small>(from our stocks)</small>", [["table", "Table"], ["flow", "Money flow"]]]];
   // ---------- sectoral indices (data/IN-sectoridx.json) ----------
   let secIdx = null, secIdxSort = { k: "chg22", dir: -1 };
   const loadSecIdx = () => secIdx || (secIdx = fetch(`data/${state.market}-sectoridx.json`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.json(); }).catch((e) => { secIdx = null; throw e; }));
@@ -414,7 +418,8 @@
   const fx = (v, d = 2) => v == null ? "--" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
   const pp = (v, d = 1) => v == null ? "--" : `<span class="${cls(v)}">${fx(v, d)}</span>`;
   const monYr = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { month: "short", year: "numeric" });
-  const peCell = (x) => x.pe == null ? "--" : `${nf(x.pe, 1)}${x.peDev == null ? "" : ` <small class="${x.peDev > 20 ? "warnc" : x.peDev < -20 ? "pos" : "faint"}" title="P/E vs its median of ${nf(x.peMed, 1)} over ${x.peN} sessions">${x.peDev >= 0 ? "+" : ""}${nf(x.peDev, 0)}%</small>`}`;
+  const peTxt = (x) => x.peDev == null ? "" : Math.abs(x.peDev) < 1 ? "near usual" : `${nf(Math.abs(x.peDev), 0)}% ${x.peDev > 0 ? "above" : "below"} usual`;
+  const peCell = (x) => x.pe == null ? "--" : `${nf(x.pe, 1)}${x.peDev == null ? "" : ` <small class="${x.peDev > 20 ? "warnc" : x.peDev < -20 ? "pos" : "faint"}" title="P/E vs its median of ${nf(x.peMed, 1)} over ${x.peN} sessions since ${esc(monYr(x.peFrom))}">· ${peTxt(x)}</small>`}`;
   const sName = (x) => x.short || x.name.replace(/^Nifty (India )?/, "");
   function scoreHtml(j) {
     if (!j.bench || !j.rows[0] || !j.rows[0].gap) return secIdxTech(j);
@@ -440,14 +445,16 @@
         <div class="sc-kpi"><small>Weakest over ${sc.per}</small><b>${low ? esc(sName(low)) : "--"}</b><span>${low ? `${fx(low.ret[sc.per], 2)}% return` : ""}</span></div>
       </div>
       <div class="sc-ctl">${seg("kind", [["sector", "Sectors"], ["theme", "Themes"], ["all", "All"]], sc.kind)}${seg("per", PERIODS.map((p) => [p, p]), sc.per)}${seg("mode", [["gap", "vs Nifty 500"], ["ret", "Returns"]], sc.mode)}</div>
-      <div class="sc-chips" role="group" aria-label="Filter by trend">
+      <div class="sc-bar"><b class="sc-ttl">${rows.length} ${sc.kind === "theme" ? "themes" : sc.kind === "all" ? "indices" : "sectors"}</b><div class="sc-chips" role="group" aria-label="Filter by trend">
         <button type="button" class="chip" data-sc-trend="all" aria-pressed="${sc.trend === "all"}">All <small>${all.length}</small></button>
         ${Object.keys(TREND).map((t) => `<button type="button" class="chip tr-${TREND[t][0]}" data-sc-trend="${t}" aria-pressed="${sc.trend === t}" title="${esc(TREND[t][1])}">${t} <small>${cnt(t)}</small></button>`).join("")}
         <button type="button" class="chip" data-sc-trend="changed" aria-pressed="${sc.trend === "changed"}" title="Trend different from ${esc(j.prevAsOf ? shortD(j.prevAsOf) : "a month ago")}">Changed <small>${changed.length}</small></button>
-      </div>
+      </div></div>
       ${changed.length && sc.trend !== "changed" ? `<div class="sc-changed"><b>Changed since ${esc(shortD(j.prevAsOf))}</b>${changed.map((x) => `<button type="button" class="sc-mv" data-sidx="${esc(x.symbol)}">${esc(sName(x))} ${trendPill(x.trendPrev)}<span class="arr">→</span>${trendPill(x.trend)}</button>`).join("")}</div>` : ""}
-      <div class="table-wrap"><table class="grid sidx sc-t"><thead><tr class="cols">${th("name", "Index", "l sticky")}${th("trend", "Trend", "c", "3-month and 1-year return vs the Nifty 500")}<th class="c" title="Weekly rotation from the Rotation chart">Rotation</th>${th("per", `${sc.per} ${sc.mode === "gap" ? "vs Nifty 500 (pp)" : "return (%)"}`, "c")}${th("g1M", "1M", "", "Lead over the Nifty 500, percentage points")}${th("g3M", "3M", "", "Lead over the Nifty 500, percentage points")}${th("g1Y", "1Y", "", "Lead over the Nifty 500, percentage points")}${th("pe", "P/E · vs usual", "", "Today's P/E, and how far it is from its own median over the last 2 years")}</tr></thead>
+      <div class="table-wrap"><table class="grid sidx sc-t"><thead><tr class="cols">${th("name", "Index", "l sticky")}${th("trend", "Trend", "c", "3-month and 1-year return vs the Nifty 500")}<th class="c" title="Weekly rotation from the Rotation chart">Rotation</th>${th("per", `${sc.per} ${sc.mode === "gap" ? "vs Nifty 500 (pp)" : "return (%)"}`, "c")}${th("g1M", "1M", "", "Lead over the Nifty 500, percentage points")}${th("g3M", "3M", "", "Lead over the Nifty 500, percentage points")}${th("g1Y", "1Y", "", "Lead over the Nifty 500, percentage points")}${th("pe", "P/E vs its usual", "", "Today's P/E, and how far it is from its own median over the last 2 years")}</tr></thead>
       <tbody>${rows.map((x) => `<tr><td class="l sticky"><button class="tk" data-sidx="${esc(x.symbol)}">${esc(sName(x))}</button></td><td class="c">${trendPill(x.trend)}</td><td class="c">${quadPill(x)}</td><td class="c">${bar(v(x))}</td><td>${pp(x.gap["1M"])}</td><td>${pp(x.gap["3M"])}</td><td>${pp(x.gap["1Y"])}</td><td>${peCell(x)}</td></tr>`).join("") || `<tr><td colspan="8" class="caption" style="padding:16px">No indices in this group.</td></tr>`}</tbody></table></div>
+      <div class="sc-cards">${rows.map((x) => `<button type="button" class="sc-card" data-sidx="${esc(x.symbol)}"><b>${esc(sName(x))}</b><span class="tp">${trendPill(x.trend)} ${quadPill(x)}</span>
+        <span class="m"><span class="${cls(v(x))}">${fx(v(x), 1)}</span> ${sc.mode === "gap" ? "vs Nifty 500" : "return"} (${sc.per})${x.pe != null ? ` · P/E ${nf(x.pe, 1)}${x.peDev != null ? ", " + peTxt(x) : ""}` : ""}</span></button>`).join("") || '<p class="caption" style="padding:12px">No indices in this group.</p>'}</div>
       <div class="sc-foot">${seg("view", [["perf", "Performance"], ["tech", "Technicals"]], sc.view)}<span class="caption">NSE closing data, ${esc(shortD(j.asOf))}. pp = percentage points ahead of the Nifty 500. Tap a sector for its card and chart. Indices under a year old show “New”.</span></div>`;
   }
   function secIdxHtml(j) {
@@ -495,20 +502,30 @@
     const kinds = j.rows.some((x) => x.kind);
     const rows = j.rows.filter((x) => x.rrg && x.rrg.length >= 2 && (!kinds || rrgKind === "all" || x.kind === rrgKind));
     if (!rows.length) return `<p class="caption" style="padding:16px">The rotation chart appears after the next evening data update.</p>`;
-    const TAIL = rrgOnly ? 8 : 5;                       // shorter tails keep the full chart readable
-    const shown = rows.filter((x) => !rrgOnly || rrgOnly === x.symbol).map((x) => ({...x, rrg: x.rrg.slice(-TAIL)}));
-    const all = shown.flatMap((x) => x.rrg);
+    const shown = rows.map((x) => ({...x, rrg: x.rrg.slice(-5)}));
+    const all = shown.flatMap((x) => rrgOnly && x.symbol === rrgOnly ? x.rrg : [x.rrg[x.rrg.length - 1]]);
     const span = (k) => Math.max(1.5, ...all.map((p) => Math.abs(p[k] - 100))) * 1.12;
     const sx = span(0), sy = span(1), W = 640, H = 520, P = 34;
     const X = (v) => P + (v - (100 - sx)) / (2 * sx) * (W - 2 * P), Y = (v) => H - P - (v - (100 - sy)) / (2 * sy) * (H - 2 * P);
     const hue = (i) => `hsl(${Math.round(i * 360 / rows.length * 7 % 360)} 62% 45%)`;
-    const tails = shown.map((x) => {
-      const i = rows.findIndex((y) => y.symbol === x.symbol), col = hue(i), pts = x.rrg.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`), last = x.rrg[x.rrg.length - 1];
-      const nm = sName(x);
-      return `<g class="rrg-s" data-rrg="${esc(x.symbol)}" style="--c:${col}"><polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-opacity=".75"/>
-        ${x.rrg.slice(0, -1).map((p) => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.2" fill="${col}" fill-opacity=".55"/>`).join("")}
-        <circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="6" fill="${col}" stroke="var(--surface)" stroke-width="1.5"><title>${esc(x.name)}: ${QUAD[quadOf(last)][0]}</title></circle>
-        <text x="${(X(last[0]) + 8).toFixed(1)}" y="${(Y(last[1]) + 4).toFixed(1)}" fill="${col}">${esc(nm)}</text></g>`;
+    // Dots and names only; a sector's 5-week path shows when it is tapped. Names that would overlap are nudged apart.
+    const pts = shown.map((x) => { const i = rows.findIndex((y) => y.symbol === x.symbol), last = x.rrg[x.rrg.length - 1]; return { x, col: hue(i), px: X(last[0]), py: Y(last[1]), ly: Y(last[1]) + 4, nm: sName(x) }; });
+    const placed = [];
+    [...pts].sort((a, b) => a.py - b.py).forEach((p) => {
+      const w = p.nm.length * 6.6 + 8;
+      for (let k = 0; k < 40; k++) {
+        const hit = placed.find((q) => Math.abs(q.ly - p.ly) < 13 && p.px + 8 < q.px + 8 + q.w && q.px + 8 < p.px + 8 + w);
+        if (!hit) break; p.ly = hit.ly + 13;
+      }
+      p.w = w; placed.push(p);
+    });
+    const tails = pts.map((p) => {
+      const { x, col } = p, path = rrgOnly === x.symbol ? x.rrg : null;
+      return `<g class="rrg-s${rrgOnly && rrgOnly !== x.symbol ? " dim" : ""}" data-rrg="${esc(x.symbol)}" style="--c:${col}">${path ? `<polyline points="${path.map((q) => `${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="1.8" stroke-opacity=".85"/>
+        ${path.slice(0, -1).map((q) => `<circle cx="${X(q[0]).toFixed(1)}" cy="${Y(q[1]).toFixed(1)}" r="2.4" fill="${col}" fill-opacity=".6"/>`).join("")}` : ""}
+        <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="6" fill="${col}" stroke="var(--surface)" stroke-width="1.5"><title>${esc(x.name)}: ${QUAD[quadOf(x.rrg[x.rrg.length - 1])][0]}</title></circle>
+        ${Math.abs(p.ly - 4 - p.py) > 3 ? `<line x1="${(p.px + 5).toFixed(1)}" y1="${p.py.toFixed(1)}" x2="${(p.px + 9).toFixed(1)}" y2="${(p.ly - 4).toFixed(1)}" stroke="${col}" stroke-width=".8"/>` : ""}
+        <text x="${(p.px + 10).toFixed(1)}" y="${p.ly.toFixed(1)}" fill="${col}">${esc(p.nm)}</text></g>`;
     }).join("");
     const cx = X(100), cy = Y(100);
     const svg = `<svg class="rrg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Relative rotation graph of NSE sector indices against the ${esc(j.benchmark || "market")}">
@@ -530,8 +547,8 @@
     const moved = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) !== quadOf(x.rrg[x.rrg.length - 2]));
     const kindSeg = kinds ? `<div class="sc-ctl"><div class="seg sm" role="group" aria-label="Which indices">${[["sector", "Sectors"], ["theme", "Themes"], ["all", "All"]].map(([k, l]) => `<button type="button" data-rrg-kind="${k}" aria-pressed="${rrgKind === k}">${l}</button>`).join("")}</div></div>` : "";
     const movedHtml = moved.length ? `<div class="sc-changed"><b>Moved this week</b>${moved.map((x) => { const a = QUAD[quadOf(x.rrg[x.rrg.length - 2])], b = QUAD[quadOf(x.rrg[x.rrg.length - 1])]; return `<button type="button" class="sc-mv" data-rrg="${esc(x.symbol)}">${esc(sName(x))} <span class="pill ${a[1]} soft">${a[0]}</span><span class="arr">→</span><span class="pill ${b[1]} soft">${b[0]}</span></button>`; }).join("")}</div>` : "";
-    return kindSeg + `<div class="sec-help"><b>Where money is rotating.</b> Each dot is an NSE sector index; its tail shows the last 5 weeks (tap one to see 8). Right = stronger than the ${esc(j.benchmark || "market")}, up = that strength is growing. Sectors usually move clockwise: Improving → Leading → Weakening → Lagging. Tap a sector to show only its path; tap again to show all. <span class="caption">End-of-day data, updated each evening.</span></div>
-      <div class="rrg-wrap">${svg}</div>${movedHtml}<div class="rrg-list">${groups}</div>
+    return kindSeg + `<div class="sec-help"><span>Right = stronger than the ${esc(j.benchmark || "market")} · Up = gaining strength · Sectors usually move clockwise. Tap a sector to see its 5-week path.</span><details class="how"><summary>How to read this</summary><p>Each dot is an NSE sector index. Across: its strength relative to the ${esc(j.benchmark || "market")}. Up and down: whether that relative strength is growing or shrinking. Sectors tend to travel clockwise: Improving → Leading → Weakening → Lagging. End-of-day data, updated each evening.</p></details></div>
+      ${movedHtml}<div class="rrg-wrap">${svg}</div><div class="rrg-list">${groups}</div>
       ${rrgOnly ? `<p class="caption"><button type="button" class="linkbtn" data-sidx="${esc(rrgOnly)}">Open the ${esc((rows.find((x) => x.symbol === rrgOnly) || {}).name || "")} chart</button></p>` : ""}`;
   }
   async function renderRrg(box) {
@@ -568,72 +585,71 @@
   const shortD = (iso) => D.fmtShort(new Date(iso + "T00:00:00"));
   function renderSecTabs() {
     const el = $("#secTabs"); el.hidden = false;
-    el.innerHTML = `<div class="seg" role="group" aria-label="Sector dashboard">${SEC_TABS.map(([k, l]) => `<button data-stab="${k}" aria-pressed="${state.secTab === k}">${l}</button>`).join("")}</div>`;
+    if (!["idx", "rrg", "table", "flow"].includes(state.secTab)) state.secTab = state.secTab === "cmf" ? "flow" : "idx";
+    el.innerHTML = SEC_GROUPS.map(([g, tabs]) => `<div class="stab-g"><span class="stab-l">${g}</span><div class="seg" role="group" aria-label="${esc(g.replace(/<[^>]+>/g, ""))}">${tabs.map(([k, l]) => `<button data-stab="${k}" aria-pressed="${state.secTab === k}">${l}</button>`).join("")}</div></div>`).join("");
     const extra = state.secTab !== "table";
     $("#secExtra").hidden = !extra; $("#tableWrap").hidden = extra;
   }
-  function rsLeadership() {
-    const base = data.rows.filter((r) => (!state.cap.length || state.cap.includes(r.cap)) && r.rsHist && r.rsHist[2] != null && r.rsHist[3] != null);
-    const by = {};
-    base.forEach((r) => { (by[r.sector] = by[r.sector] || []).push(r); });
-    const rows = Object.entries(by).filter(([, rs]) => rs.length >= 3).map(([sector, rs]) => ({ sector, n: rs.length, t5: rs.reduce((a, r) => a + r.rsHist[2], 0) / rs.length, t0: rs.reduce((a, r) => a + r.rsHist[3], 0) / rs.length }))
-      .sort((a, b) => b.t0 - a.t0);
-    if (!rows.length) return `<p class="caption" style="padding:16px">Not enough stocks per sector to rank.</p>`;
-    return `<div class="sec-help"><b>Which sectors are leading — and where leadership is moving.</b> Average RS rank of each sector's stocks now (<i class="lead-dot t0 up"></i>) versus 5 bars ago (<i class="lead-dot t5"></i>). Sectors with 3+ stocks${state.cap.length ? ", " + esc(capLabel(state.cap)) : ""}. Click a sector to screen it.</div>
-      <div class="lead">${rows.map((x) => { const d = x.t0 - x.t5, lo = Math.min(x.t0, x.t5), w = Math.abs(d);
-        return `<div class="lead-row"><button class="tk" data-sector="${esc(x.sector)}" title="${x.n} stocks">${esc(x.sector)}</button><div class="lead-track"><i class="lead-mid"></i><i class="lead-line ${d >= 0 ? "up" : "dn"}" style="left:${lo}%;width:${w}%"></i><i class="lead-dot t5" style="left:${x.t5}%"></i><i class="lead-dot t0 ${d >= 0 ? "up" : "dn"}" style="left:${x.t0}%"></i></div><span class="lead-v"><b>${nf(x.t0, 0)}</b> <small class="${cls(d)}">${d >= 0 ? "+" : "−"}${nf(Math.abs(d), 0)}</small></span></div>`; }).join("")}
-      <div class="lead-row lead-axis"><span></span><div class="lead-track">${[0, 25, 50, 75, 100].map((v) => `<small style="left:${v}%">${v}</small>`).join("")}</div><span></span></div></div>`;
-  }
   async function renderSecExtra() {
     const box = $("#secExtra");
-    if (state.secTab === "lead") { box.innerHTML = rsLeadership(); return; }
     if (state.secTab === "idx") return renderSecIdx(box);
     if (state.secTab === "rrg") return renderRrg(box);
     box.innerHTML = '<p class="caption" style="padding:16px">Loading sector flows…</p>';
     let j;
     try { j = await loadSecFlows(); }
     catch (e) { box.innerHTML = `<p class="caption" style="padding:16px">Sector money-flow data isn't available yet. It is written each evening by the data pipeline.</p>`; return; }
-    if (state.view !== "sectors" || !["flow", "cmf"].includes(state.secTab)) return;
-    const secs = Object.entries(j.sectors);
-    const turnTxt = (t) => state.market === "US" ? "$" + nf(t * 10, 0) + "M" : "₹" + nf(t, 0) + " Cr";
+    if (state.view !== "sectors" || state.secTab !== "flow") return;
+    const secs = Object.entries(j.sectors).filter(([sec, x]) => x.n >= 3 && sec !== "Unclassified");
+    const turnTxt = (t) => "₹" + nf(t, 0) + " Cr";
     const name = (sec, x) => `<td class="l sticky" style="--left:0"><button class="tk" data-sector="${esc(sec)}" title="${x.n} stocks">${esc(sec)}</button></td>`;
-    if (state.secTab === "flow") {
-      const ad = state.flowMode === "ad", key = ad ? "adnet" : "rel";
-      // A/D: net money over the last 5 sessions (weighted by turnover, so a tiny sector can't top the list); relative: average excess activity
-      const last5 = (x) => ad ? x.adnet.slice(-5).reduce((a, v, i) => a + (v || 0) * (x.turn.slice(-5)[i] || 0), 0) : x.rel.slice(-5).reduce((a, v) => a + (v || 1) - 1, 0);
-      secs.sort((a, b) => last5(b[1]) - last5(a[1]));
-      box.innerHTML = `<div class="sec-help"><div class="seg" role="group" aria-label="Money-flow measure"><button data-flow="ad" aria-pressed="${ad}">A/D net turnover</button><button data-flow="rel" aria-pressed="${!ad}">Turnover vs 9-day avg</button></div>
-        <span>${ad ? "Per session: (turnover in rising stocks − turnover in falling stocks) ÷ sector turnover. +100 means all the money traded in rising stocks; −100 all in falling ones." : "Per session: sector turnover ÷ its average over the 9 sessions before. Above 1x means unusual activity."} Sorted by ${ad ? "net money flow (A/D × turnover)" : "average excess turnover"} over the last 5 sessions. Hover a cell for the turnover.</span></div>
-        <div class="table-wrap heat-wrap"><table class="grid heat"><thead><tr class="cols"><th class="l sticky" style="--left:0">Sector</th>${j.dates.map((d) => `<th class="c">${shortD(d)}</th>`).join("")}<th title="Share of all turnover today (5-day average in brackets)">Turnover share</th></tr></thead><tbody>
-        ${secs.map(([sec, x]) => `<tr>${name(sec, x)}${x[key].map((v, i) => `<td class="c hc" style="${ad ? heat(v, 1) : heat(v - 1, 1)}" title="${esc(sec)} · ${shortD(j.dates[i])} · turnover ${turnTxt(x.turn[i])}">${v == null ? "--" : ad ? (v > 0 ? "+" : "") + Math.round(v * 100) : nf(v, 2) + "x"}</td>`).join("")}<td>${nf(x.share)}% <small class="caption">(${nf(x.share5)}%)</small></td></tr>`).join("")}</tbody></table></div>`;
+    const mode = ["ad", "rel", "cmf"].includes(state.flowMode) ? state.flowMode : "ad";
+    const sw = `<div class="seg" role="group" aria-label="Money-flow measure">${[["ad", "Net turnover"], ["rel", "Turnover vs usual"], ["cmf", "CMF (20)"]].map(([k, l]) => `<button data-flow="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>`;
+    const HOW = {
+      ad: ["+100 = all of the day's money went into rising stocks; −100 = all into falling ones.", "Per session: (turnover in rising stocks − turnover in falling stocks) ÷ the group's turnover. “5-day net” weights each day by its turnover, so a quiet day counts less. Rows are sorted by 5-day net."],
+      rel: ["1.5x = the group traded 50% more than usual that day.", "Per session: the group's turnover ÷ its average over the 9 sessions before. “5-day” is the average of the last 5 sessions. Unusual activity often comes before a move, in either direction."],
+      cmf: ["Positive = closes near the day's highs on volume (buying); negative = selling.", "Chaikin Money Flow (20), averaged across the group's stocks: today and 1 week, 2 weeks and 1 month ago. Trend compares today with 2 weeks ago."],
+    };
+    const help = `<div class="sec-help">${sw}<span>${HOW[mode][0]}</span><details class="how"><summary>How to read this</summary><p>${HOW[mode][1]}</p></details></div>`;
+    const sq = (v, st) => `<i class="fsq" style="${st}" title="${v}"></i>`;
+    if (mode !== "cmf") {
+      const ad = mode === "ad", key = ad ? "adnet" : "rel", N = 10, dates = j.dates.slice(-N);
+      const net = (x) => { if (ad) { const v = x.adnet.slice(-5), t = x.turn.slice(-5); const T = t.reduce((a, b) => a + (b || 0), 0) || 1; return v.reduce((a, q, i) => a + (q || 0) * (t[i] || 0), 0) / T; } const r = x.rel.slice(-5).filter((q) => q != null); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : null; };
+      const fmt = (v) => v == null ? "--" : ad ? (v > 0 ? "+" : "") + Math.round(v * 100) : nf(v, 2) + "x";
+      const st = (v) => v == null ? "" : ad ? heat(v, 1) : heat(v - 1, 1);
+      secs.sort((a, b) => (net(b[1]) ?? -9) - (net(a[1]) ?? -9));
+      box.innerHTML = help + `<div class="table-wrap heat-wrap"><table class="grid heat"><thead><tr class="cols"><th class="l sticky" style="--left:0">Industry</th><th class="c">5-day ${ad ? "net" : "avg"}</th>${dates.map((d) => `<th class="c">${shortD(d)}</th>`).join("")}</tr></thead><tbody>
+        ${secs.map(([sec, x]) => { const n5 = net(x); return `<tr>${name(sec, x)}<td class="c hc b5" style="${st(n5)}">${fmt(n5)}</td>${x[key].slice(-N).map((v, i) => `<td class="c hc" style="${st(v)}" title="${esc(sec)} · ${shortD(dates[i])} · turnover ${turnTxt(x.turn.slice(-N)[i])}">${fmt(v)}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>
+        <div class="fcards">${secs.map(([sec, x]) => { const n5 = net(x); return `<button type="button" class="fcard" data-sector="${esc(sec)}"><b>${esc(sec)}</b><span class="v ${ad ? cls(n5) : n5 > 1 ? "pos" : ""}">${fmt(n5)}</span><span class="q">${x[key].slice(-5).map((v) => sq(fmt(v), st(v))).join("")}<small>last 5 days</small></span></button>`; }).join("")}</div>`;
     } else {
       secs.sort((a, b) => (b[1].cmf[0] ?? -9) - (a[1].cmf[0] ?? -9));
       const trendCls = { Rising: "pos", Falling: "neg", Flat: "flat" };
-      box.innerHTML = `<div class="sec-help"><span><b>Chaikin Money Flow (20)</b> averaged across each sector's stocks — today and 1 week, 2 weeks and 1 month ago. Positive = closes near the day's highs on volume (accumulation); negative = distribution. Trend compares today with 2 weeks ago.</span></div>
-        <div class="table-wrap heat-wrap"><table class="grid heat"><thead><tr class="cols"><th class="l sticky" style="--left:0">Sector</th><th class="c">Today</th><th class="c">1W ago</th><th class="c">2W ago</th><th class="c">1M ago</th><th class="c">Trend</th></tr></thead><tbody>
-        ${secs.map(([sec, x]) => `<tr>${name(sec, x)}${x.cmf.map((v) => `<td class="c hc" style="${heat(v, 0.25)}">${v == null ? "--" : nf(v, 2)}</td>`).join("")}<td class="c"><span class="pill ${trendCls[x.cmfTrend] || "flat"}">${esc(x.cmfTrend || "--")}</span></td></tr>`).join("")}</tbody></table></div>`;
+      box.innerHTML = help + `<div class="table-wrap heat-wrap"><table class="grid heat"><thead><tr class="cols"><th class="l sticky" style="--left:0">Industry</th><th class="c">Today</th><th class="c">1W ago</th><th class="c">2W ago</th><th class="c">1M ago</th><th class="c">Trend</th></tr></thead><tbody>
+        ${secs.map(([sec, x]) => `<tr>${name(sec, x)}${x.cmf.map((v) => `<td class="c hc" style="${heat(v, 0.25)}">${v == null ? "--" : nf(v, 2)}</td>`).join("")}<td class="c"><span class="pill ${trendCls[x.cmfTrend] || "flat"}">${esc(x.cmfTrend || "--")}</span></td></tr>`).join("")}</tbody></table></div>
+        <div class="fcards">${secs.map(([sec, x]) => `<button type="button" class="fcard" data-sector="${esc(sec)}"><b>${esc(sec)}</b><span class="v ${cls(x.cmf[0])}">${x.cmf[0] == null ? "--" : nf(x.cmf[0], 2)} <span class="pill ${trendCls[x.cmfTrend] || "flat"}">${esc(x.cmfTrend || "--")}</span></span><span class="q"><small>1W ${x.cmf[1] == null ? "--" : nf(x.cmf[1], 2)} · 2W ${x.cmf[2] == null ? "--" : nf(x.cmf[2], 2)} · 1M ${x.cmf[3] == null ? "--" : nf(x.cmf[3], 2)}</small></span></button>`).join("")}</div>`;
     }
+  }
+  function secMeta(n) {
+    $("#metaLeft").innerHTML = `${n != null ? `<b>${n}</b> industries · ` : ""}close of ${esc(D.fmtShort(data.session))}${data.provisional ? ' <span class="demo-flag sm" title="Built from hourly data until the official daily bar is published">provisional</span>' : ""}`;
+    $("#metaRight").textContent = state.secTab === "table" || state.secTab === "flow" ? "Tap an industry to screen its stocks" : "Tap a sector for its chart";
+    $("#showing").textContent = ""; $("#moreBtn").hidden = true; $("#activeFilters").innerHTML = "";
   }
   function renderSectors() {
     renderSecTabs();
-    if (state.secTab !== "table") {
-      $("#metaLeft").innerHTML = `${asOfHtml()}${state.secTab === "lead" ? "" : " · all market caps"}`;
-      $("#metaRight").textContent = "Click a sector to screen its stocks";
-      $("#showing").textContent = ""; $("#moreBtn").hidden = true; $("#activeFilters").innerHTML = "";
-      renderSecExtra(); return;
-    }
+    if (state.secTab !== "table") { secMeta(null); renderSecExtra(); return; }
     const rows = sectorAgg();
     rows.sort((a, b) => { const x = a[sectorSort.key], y = b[sectorSort.key]; return (typeof x === "string" ? x.localeCompare(y) : x - y) * sectorSort.dir; });
-    const bar = (v, c) => `<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:60px;height:6px;border-radius:3px;background:var(--neutral-bg);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, v))}%;background:${c}"></span></span>${nf(v)}%</span>`;
-    $("#grid").innerHTML = `<thead><tr class="groups"><th colspan="${SECTOR_COLS.length}">Sector rotation — ranked by blended RS and trend participation</th></tr><tr class="cols">${SECTOR_COLS.map((c) => `<th class="sortable ${c.cls || ""} ${sectorSort.key === c.k ? "sorted" : ""}" data-ssort="${c.k}"><span class="arrow">${sectorSort.key === c.k ? (sectorSort.dir > 0 ? "↑" : "↓") : "⇅"}</span>${c.label}</th>`).join("")}</tr></thead><tbody>${rows.map((s) => `<tr>
+    const bar = (v, c) => `<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:60px;height:6px;border-radius:3px;background:var(--neutral-bg);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, v))}%;background:${c}"></span></span>${nf(v, 0)}%</span>`;
+    const dl = (v) => `<span class="${cls(v)}">${v > 0.05 ? "▲" : v < -0.05 ? "▼" : ""}${nf(Math.abs(v), 1)}</span>`;
+    const lead = (s) => s.leaders.map((t) => `<button class="chip" data-open="${esc(t)}" style="height:22px">${esc(t)}</button>`).join(" ");
+    $("#grid").innerHTML = `<thead><tr class="cols">${SECTOR_COLS.map((c) => `<th class="sortable ${c.cls || ""} ${sectorSort.key === c.k ? "sorted" : ""}" data-ssort="${c.k}" ${c.help ? `title="${esc(c.help)}"` : ""}><span class="arrow">${sectorSort.key === c.k ? (sectorSort.dir > 0 ? "↑" : "↓") : "⇅"}</span>${c.label}</th>`).join("")}</tr></thead><tbody>${rows.map((s) => `<tr>
       <td class="c num-idx">${s.rank}</td><td class="l"><button class="tk" data-sector="${esc(s.sector)}">${esc(s.sector)}</button></td><td>${s.n}</td>
-      <td>${pill(+s.chg.toFixed(2))}</td><td><span class="pill ${rankCls(s.rs)}">${nf(s.rs, 0)}</span></td><td>${bar(s.e20, "var(--pos)")}</td><td>${bar(s.e200, "var(--brand)")}</td>
-      <td class="c"><span class="pos">${s.adv}</span> / <span class="neg">${s.dec}</span></td><td>${nf(s.turn)}%</td><td class="${cls(s.cmf)}">${nf(s.cmf, 2)}</td><td>${s.bo}</td>
-      <td class="l">${s.leaders.map((t) => `<button class="chip" data-open="${esc(t)}" style="height:22px">${esc(t)}</button>`).join(" ")}</td></tr>`).join("")}</tbody>`;
-    $("#metaLeft").innerHTML = `${asOfHtml()} · <b>${rows.length}</b> sectors${data.source === "demo" ? ` <span class="demo-flag">DEMO DATA</span>` : ""}`;
-    $("#metaRight").textContent = "Click a sector to screen its stocks";
-    $("#showing").textContent = ""; $("#moreBtn").hidden = true;
-    $("#activeFilters").innerHTML = "";
+      <td>${pill(+s.chg.toFixed(2))}</td><td><span class="pill ${rankCls(s.rs)}">${nf(s.rs, 0)}</span></td><td>${dl(s.rsChg)}</td><td>${bar(s.e20, "var(--pos)")}</td><td>${bar(s.e200, "var(--brand)")}</td>
+      <td class="c"><span class="pos">${s.adv}</span> / <span class="neg">${s.dec}</span></td><td>${s.bo}</td>
+      <td class="l">${lead(s)}</td></tr>`).join("")}</tbody>`;
+    $("#scards").innerHTML = rows.map((s) => `<div class="icard"><button type="button" class="ih" data-sector="${esc(s.sector)}"><span class="r">${s.rank}</span><b>${esc(s.sector)}</b><span class="pill ${rankCls(s.rs)}">RS ${nf(s.rs, 0)}</span>${dl(s.rsChg)}</button>
+      <span class="im">${s.n} stocks · ${nf(s.e200, 0)}% above 200 EMA · ${s.bo} breakout${s.bo === 1 ? "" : "s"}</span><span class="il">Leaders: ${lead(s)}</span></div>`).join("");
+    document.body.classList.toggle("cards-on", matchMedia("(max-width: 760px)").matches);
+    secMeta(rows.length);
   }
 
   function renderActiveFilters() {
@@ -708,6 +724,8 @@
 
   // ---------- render all ----------
   function render() {
+    document.body.classList.toggle("sec-mode", state.view === "sectors");
+    if (state.view === "sectors") { state.market = "IN"; document.body.classList.remove("cards-on"); }
     const nF = Object.values(state.filters).filter((v) => v !== "" && v !== false).length;
     $("#fBadge").hidden = !nF; $("#fBadge").textContent = nF;
     $("#liqTg").setAttribute("aria-pressed", String(state.liquid)); $("#liqTg").hidden = state.market !== "IN";
@@ -1362,6 +1380,7 @@
   readHash();
   const qs = new URLSearchParams(location.search);
   if (qs.get("view") === "sectors") state.view = "sectors";
+  if (state.view === "sectors") state.market = "IN";
   if (qs.get("market") === "US") state.market = "US";
   if (qs.get("open") === "health") state.health = true;
   bind();
