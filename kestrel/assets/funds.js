@@ -92,8 +92,8 @@
   const card = (label, main, sub, tone, attr, name) => `<button type="button" ${attr} class="ff-card ${tone}"><span>${label}</span><b>${main}</b>${name ? `<em>${esc(name)}</em>` : ""}<small>${sub}</small></button>`;
   const secIn = sectors[0], secOut = sectors[sectors.length - 1];
   $("#ffCards").innerHTML =
-    card("Most bought", esc(mb.r.ticker), `${mb.m.hb} fund houses added · ${sgn(mb.m.chg)} shares`, "pos", `data-open="${esc(mb.r.ticker)}"`, mb.r.name) +
-    card("Most sold", esc(ms.r.ticker), `${ms.m.hs} fund houses cut · ${sgn(ms.m.chg)} shares`, "neg", `data-open="${esc(ms.r.ticker)}"`, ms.r.name) +
+    card("Most bought", esc(mb.r.ticker), `${mb.m.hb} fund houses added · ${sgn(mb.m.chg)} shares`, "pos", `data-open="${esc(mb.r.ticker)}"`) +
+    card("Most sold", esc(ms.r.ticker), `${ms.m.hs} fund houses cut · ${sgn(ms.m.chg)} shares`, "neg", `data-open="${esc(ms.r.ticker)}"`) +
     card("Sector: money in", esc(secIn.name), `${crore(secIn.flow)} net bought`, "pos sec", `data-sec="${esc(secIn.name)}"`) +
     card("Sector: money out", esc(secOut.name), `${crore(Math.abs(secOut.flow))} net sold`, "neg sec", `data-sec="${esc(secOut.name)}"`);
 
