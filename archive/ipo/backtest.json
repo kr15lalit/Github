@@ -13,39 +13,39 @@
  "lastYear": {
   "main": {
    "n": 135,
-   "mae": 12.7,
-   "medae": 8.3,
-   "naiveMae": 19.1,
+   "mae": 12.6,
+   "medae": 8.0,
+   "naiveMae": 19.2,
    "corr": 0.69,
    "dirHit": 73.0,
    "inRange": 47.0
   },
   "sme": {
    "n": 78,
-   "mae": 17.8,
-   "medae": 10.9,
-   "naiveMae": 30.9,
-   "corr": 0.6,
+   "mae": 17.3,
+   "medae": 10.6,
+   "naiveMae": 31.0,
+   "corr": 0.63,
    "dirHit": 54.0,
-   "inRange": 49.0
+   "inRange": 46.0
   }
  },
  "main": {
   "n": 284,
-  "mae": 14.8,
-  "medae": 9.9,
+  "mae": 14.7,
+  "medae": 9.8,
   "naiveMae": 20.2,
   "corr": 0.62,
   "dirHit": 77.0,
-  "inRange": 48.0
+  "inRange": 47.0
  },
  "sme": {
   "n": 287,
-  "mae": 23.2,
-  "medae": 17.2,
+  "mae": 23.1,
+  "medae": 17.0,
   "naiveMae": 30.9,
-  "corr": 0.63,
-  "dirHit": 70.0,
-  "inRange": 45.0
+  "corr": 0.64,
+  "dirHit": 69.0,
+  "inRange": 44.0
  }
 }
