@@ -1153,6 +1153,13 @@ def main():
         "sectorPulse": pulse,
         "ipo": ipo,
     }
+    # Yesterday's final BTST list: those trades are sold during the next session, so the page keeps showing
+    # them (marked "sell today") until that session's close. Taken from the last snapshot of the previous day.
+    prev_days = sorted(k for k in snaps_prev if k[:10] < today)
+    if prev_days and not doc["closed"]:
+        pb = [c for c in (snaps_prev[prev_days[-1]].get("btst") or []) if c.get("status") == "ready"]
+        if pb:
+            doc["btstPrev"] = {"day": prev_days[-1][:10], "rows": pb}
     ipo_w, ipo_full = ipolog_writes(ipolog_docs, ipo or {}, now, (latest_snap(a.snaps)[1] or {}).get("ipoLog"))
     doc["ipoLog"] = log_view(ipo_full)
     for c in intra + btst:                                     # check names live in the journal, not the snapshot
