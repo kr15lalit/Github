@@ -745,8 +745,12 @@ def load_docs(folder):
     return out
 
 
-def new_recs(intra, btst, pos, now, v, market, known):
+def new_recs(intra, btst, pos, now, v, market, known, open_pos=()):
+    """open_pos: stocks that already have an open positional record. A stock is logged as positional only once
+    while that record runs (and once per run even when both a pullback and a breakout confirm), so the Record
+    doesn't count the same move several times."""
     out = {}
+    pos_seen = {str(t).upper() for t in open_pos}
 
     def add(c, o, mode, fill, kind=None):
         rid = f"{now:%Y-%m-%d}_{mode}_{c['t']}" + (f"_{kind}" if kind else "")
@@ -766,9 +770,15 @@ def new_recs(intra, btst, pos, now, v, market, known):
             if c["status"] == "ready":
                 add(c, c, "btst", c["entry"])
     for c in pos:
+        if str(c["t"]).upper() in pos_seen:
+            continue
         for o in c["options"]:
             if o["status"] == "confirmed" and o.get("entry"):
+                n0 = len(out)
                 add(c, o, "positional", o.get("close30") or o["entry"], o["kind"])
+                if len(out) > n0:
+                    pos_seen.add(str(c["t"]).upper())
+                    break
     return out
 
 
@@ -1076,7 +1086,8 @@ def main():
     trades = [manage(p, data, bars, now) for p in positions] if data else []
 
     # journal: log new recommendations, score open ones, close those whose window has ended
-    fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs)) if live else {}
+    fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs),
+                     {r.get("t") for r in open_recs.values() if r.get("mode") == "positional"}) if live else {}
     writes, journal, closed = [], [], []
     for rid, rec in sorted(open_recs.items()):
         if rec.get("mode") in ("opt", "optx", "opta", "optt"):
