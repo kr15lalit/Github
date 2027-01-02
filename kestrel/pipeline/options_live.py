@@ -745,7 +745,7 @@ def build_options(rows, bars, data15, now, intra_stock_picks, open_trades, open_
         for idea in lst:
             rid = f"{now:%Y-%m-%d}_optx_{idea['u']}_{idea['kind']}"
             new[rid] = {"id": rid, "date": str(now.date()), "time": now.strftime("%H:%M"), "at": now.isoformat(timespec="minutes"),
-                        "mode": "optx", "kind": idea["kind"], "t": idea["u"], "name": idea.get("name", idea["u"]), "strategy": idea["name"],
+                        "mode": "optx", "kind": idea["kind"], "t": idea["u"], "name": idea.get("name", idea["u"]), "strategy": STRAT_NAME.get(idea["kind"], idea["name"]),   # the strategy, not the underlying's name
                         "expiry": idea["expiry"], "legs": [{k: l[k] for k in ("side", "type", "strike", "price", "n")} for l in idea["legs"]],
                         "spot": idea["spot"], "uStop": idea.get("uStop"), "maxLoss": idea["risk"], "maxProfit": idea.get("reward"),
                         "lot": idea.get("lot"), "score": 0, "of": 0, "checks": [], "failed": [], "learning": True, "rules": 2}
