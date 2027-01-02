@@ -134,12 +134,15 @@
   }
   function closePast() { $("#ipoModal").hidden = true; document.body.classList.remove("t-noscroll"); if (lastFocus && lastFocus.focus) lastFocus.focus(); }
 
-  let pick = "all", shown = 20;
+  // Mainboard or SME: one choice for every list, remembered on this device.
+  let pick = (() => { try { return localStorage.getItem("ipo-board") === "sme" ? "sme" : "main"; } catch (e) { return "main"; } })(), shown = 20;
+  const onBoard = (x) => pick === "sme" ? !!x.sme : !x.sme;
+  const boardChips = (all) => `<div class="ipo-boards" role="group" aria-label="Board">${[["main", "Mainboard"], ["sme", "SME"]].map(([k, l]) => `<button type="button" class="chip" data-board="${k}" aria-pressed="${pick === k}">${l} <small>${all.filter((x) => k === "sme" ? !!x.sme : !x.sme).length}</small></button>`).join("")}</div>`;
+  const boardName = () => pick === "sme" ? "SME" : "mainboard";
   function pastHtml() {
-    const all = J.history.recent, list = all.filter((x) => pick === "all" || (pick === "sme" ? x.sme : !x.sme));
-    const n = { all: all.length, main: all.filter((x) => !x.sme).length, sme: all.filter((x) => x.sme).length };
-    const chips = `<div class="ipo-boards" role="group" aria-label="Board">${[["all", "All"], ["main", "Mainboard"], ["sme", "SME"]].map(([k, l]) => `<button type="button" class="chip" data-board="${k}" aria-pressed="${pick === k}">${l} <small>${n[k]}</small></button>`).join("")}</div>`;
-    if (!list.length) return chips + `<p class="caption">No listings in the last 75 days.</p>`;
+    const all = J.history.recent, list = all.filter(onBoard);
+    const chips = boardChips(all);
+    if (!list.length) return chips + `<p class="caption">No ${boardName()} listings in the last 75 days.</p>`;
     return chips + `<ul class="ipo-list">${list.slice(0, shown).map(pastRow).join("")}</ul>`
       + (list.length > shown ? `<button type="button" class="btn ipo-moreb" data-more>Show more (${list.length - shown} left)</button>` : "")
       + `<p class="caption">Tap an IPO for its chart since listing. Gain now = last close against the issue price; listing day = listing-day close against it. Last 75 days.</p>`;
@@ -153,18 +156,18 @@
   function render() {
     if (!J) return;
     const ongoing = J.ongoing || J.open || [];
-    const counts = { ongoing: ongoing.length, upcoming: J.upcoming.length, past: J.history.recent.length };
-    const tabs = [["ongoing", "Ongoing"], ["upcoming", "Upcoming"], ["past", "Past"], ["stats", "Stats"]].filter(([k]) => k !== "upcoming" || counts.upcoming);
+    const counts = { ongoing: ongoing.filter(onBoard).length, upcoming: J.upcoming.filter(onBoard).length, past: J.history.recent.filter(onBoard).length };
+    const tabs = [["ongoing", "Ongoing"], ["upcoming", "Upcoming"], ["past", "Past"], ["stats", "Stats"]].filter(([k]) => k !== "upcoming" || J.upcoming.length);
     if (!tabs.some(([k]) => k === tab)) tab = "ongoing";
     $("#ipoTabs").innerHTML = tabs.map(([k, l]) => `<button type="button" class="chip" role="tab" data-tab="${k}" aria-selected="${tab === k}" aria-pressed="${tab === k}">${l}${counts[k] != null ? ` <small>${counts[k]}</small>` : ""}</button>`).join("");
     const body = $("#ipoBody");
     if (tab === "ongoing") {
-      const op = ongoing.filter((c) => c.phase !== "closed"), wait = ongoing.filter((c) => c.phase === "closed");
-      body.innerHTML = ongoing.length ? (op.length ? `<h2 class="ipo-h2">Open for bidding</h2><ul class="ipo-list">${op.map(row).join("")}</ul>` : "")
+      const mine = ongoing.filter(onBoard), op = mine.filter((c) => c.phase !== "closed"), wait = mine.filter((c) => c.phase === "closed");
+      body.innerHTML = (ongoing.length ? boardChips(ongoing) : "") + (mine.length ? (op.length ? `<h2 class="ipo-h2">Open for bidding</h2><ul class="ipo-list">${op.map(row).join("")}</ul>` : "")
         + (wait.length ? `<h2 class="ipo-h2">Waiting to list</h2><ul class="ipo-list">${wait.map(row).join("")}</ul>` : "")
         + `<p class="caption">Tap an IPO for demand by category, who is bidding, dates and how similar IPOs listed. Allotment and listing dates follow SEBI's T+3 timeline; holidays can move them.${counts.upcoming ? "" : " No upcoming NSE issues have been announced yet."}</p>`
-        : `<p class="caption">No IPOs are open or waiting to list on NSE right now${counts.upcoming ? "" : ", and none have been announced yet"}.</p>`;
-    } else if (tab === "upcoming") body.innerHTML = `<ul class="ipo-list">${J.upcoming.map(row).join("")}</ul>`;
+        : `<p class="caption">No ${boardName()} IPOs are open or waiting to list on NSE right now${counts.upcoming ? "" : ", and none have been announced yet"}.</p>`);
+    } else if (tab === "upcoming") { const mine = J.upcoming.filter(onBoard); body.innerHTML = boardChips(J.upcoming) + (mine.length ? `<ul class="ipo-list">${mine.map(row).join("")}</ul>` : `<p class="caption">No upcoming ${boardName()} IPOs announced yet.</p>`); }
     else if (tab === "past") body.innerHTML = pastHtml();
     else body.innerHTML = historyHtml();
   }
@@ -175,7 +178,7 @@
     let el;
     if ((el = e.target.closest("[data-past]"))) { openPast(el.dataset.past); return; }
     if (e.target.closest("[data-pclose]") || e.target.id === "ipoModal") { closePast(); return; }
-    if ((el = e.target.closest("[data-board]"))) { pick = el.dataset.board; shown = 20; render(); return; }
+    if ((el = e.target.closest("[data-board]"))) { pick = el.dataset.board === "sme" ? "sme" : "main"; try { localStorage.setItem("ipo-board", pick); } catch (_) {} shown = 20; render(); return; }
     if (e.target.closest("[data-more]")) { shown += 20; render(); return; }
   });
   document.addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; render(); } });
