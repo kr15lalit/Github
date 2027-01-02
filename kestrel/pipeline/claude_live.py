@@ -994,6 +994,7 @@ def main():
     cands = intraday.candidates(rows)
     fo = [r for r in rows if r.get("fo") and r.get("series", "EQ") == "EQ"]
     positions = load_positions(a.positions)
+    own_open = len(positions)                                    # reported in the OK line, so a run that reads no trades shows up
     open_recs = load_docs(a.open)
     opt_trades = [{**d, "id": k} for k, d in load_docs(a.options).items() if d.get("status", "open") == "open"]
     for pid, pf, of, _ in a.person:                               # family members' own trades, tracked the same way
@@ -1152,6 +1153,7 @@ def main():
         "board": board,
         "sectorPulse": pulse,
         "ipo": ipo,
+        "loaded": {"positions": own_open, "allPositions": len(positions), "optTrades": len(opt_trades)},
     }
     # Yesterday's final BTST list: those trades are sold during the next session, so the page keeps showing
     # them (marked "sell today") until that session's close. Taken from the last snapshot of the previous day.
@@ -1184,7 +1186,7 @@ def main():
     writes = [("set", "snaps", doc_id, str(Path(a.out).resolve()))] + person_writes(doc, pids, a.out) + ipo_w + writes + [("delete", "snaps", d, None) for d in old_snaps]
     versions = {**{f"open/{i}": v for (src, i), v in DOC_VERSIONS.items() if a.open and src == str(a.open)}, **rewrite_v}
     files = write_batches(a.writes, writes, versions) if a.writes else []
-    print(f"OK {doc_id} {doc['mode']} · {counts} · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
+    print(f"OK {doc_id} {doc['mode']} · {counts} · open trades read: {own_open} stock, {len(opt_trades)} option · journal: {len(fresh)} new, {len(closed)} closed, {len(journal)} open"
           f" · {Path(a.out).stat().st_size // 1024} KB · apply in order: {' '.join(files) or 'none'}")
 
 
