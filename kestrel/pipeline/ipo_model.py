@@ -31,8 +31,11 @@ def _l(x):
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
     d = df.copy()
-    d["gain"] = (d["lClose"] / d["price"] - 1) * 100
+    # The target is the listing-day OPENING price vs the issue price: that is what GMP quotes and when most
+    # allottees sell. The close is kept as gainClose for reference.
+    d["gainClose"] = (d["lClose"] / d["price"] - 1) * 100
     d["gainOpen"] = (d["lOpen"] / d["price"] - 1) * 100
+    d["gain"] = d["gainOpen"]
     tot = d["totX"].where(d["totX"] > 0, d["allBids"] / d["totOff"].where(d["totOff"] > 0))
     d["ltot"] = tot.map(_l)
     d["lqib"], d["lbnii"], d["lsnii"], d["lrii"] = (d[c].map(_l) for c in ("qibX", "bniiX", "sniiX", "riiX"))
