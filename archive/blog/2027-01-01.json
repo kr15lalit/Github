@@ -1,0 +1,229 @@
+{
+ "session": "2027-01-01",
+ "provisional": false,
+ "built": "2027-01-02T09:01Z",
+ "indices": [
+  {
+   "n": "Nifty 50",
+   "v": 25275.5,
+   "c": -0.14
+  },
+  {
+   "n": "Nifty 100",
+   "v": 26117.05,
+   "c": -0.09
+  },
+  {
+   "n": "Nifty Midcap 50",
+   "v": 17684.5,
+   "c": -0.13
+  },
+  {
+   "n": "Nifty Bank",
+   "v": 62864.5,
+   "c": -0.15
+  }
+ ],
+ "up": 1518,
+ "down": 935,
+ "total": 2561,
+ "breadth": {
+  "e20": {
+   "v": 25.5,
+   "d5": 0.5
+  },
+  "e200": {
+   "v": 27.8,
+   "d5": -2.1
+  },
+  "hi52": {
+   "v": 5.1,
+   "d5": -0.1
+  },
+  "bo": {
+   "v": 25.3,
+   "d5": -3.8
+  }
+ },
+ "gain": [
+  {
+   "t": "AFFLE",
+   "n": "Affle 3i",
+   "s": "Advertising Agencies",
+   "c": 9.4,
+   "rs": 78,
+   "cap": "SC"
+  },
+  {
+   "t": "VOGL",
+   "n": "Vedanta Oil and Gas",
+   "s": "Other Industrial Metals & Mining",
+   "c": 8.5,
+   "rs": 13,
+   "cap": "SC"
+  },
+  {
+   "t": "BHARATCOAL",
+   "n": "Bharat Coking Coal",
+   "s": "Coking Coal",
+   "c": 7.9,
+   "rs": 26,
+   "cap": "SC"
+  },
+  {
+   "t": "PATANJALI",
+   "n": "Patanjali Foods",
+   "s": "Packaged Foods",
+   "c": 6.7,
+   "rs": 6,
+   "cap": "MC"
+  },
+  {
+   "t": "BEML",
+   "n": "BEML",
+   "s": "Conglomerates",
+   "c": 6.2,
+   "rs": 91,
+   "cap": "SC"
+  }
+ ],
+ "lose": [
+  {
+   "t": "DELHIVERY",
+   "n": "Delhivery",
+   "s": "Integrated Freight & Logistics",
+   "c": -7.3,
+   "rs": 65,
+   "cap": "SC"
+  },
+  {
+   "t": "SWIGGY",
+   "n": "Swiggy",
+   "s": "Internet Retail",
+   "c": -6.9,
+   "rs": 7,
+   "cap": "MC"
+  },
+  {
+   "t": "SHYAMMETL",
+   "n": "Shyam Metalics and Energy",
+   "s": "Steel",
+   "c": -4.6,
+   "rs": 88,
+   "cap": "SC"
+  },
+  {
+   "t": "INOXINDIA",
+   "n": "INOX India",
+   "s": "Specialty Industrial Machinery",
+   "c": -3.4,
+   "rs": 96,
+   "cap": "SC"
+  },
+  {
+   "t": "SAILIFE",
+   "n": "Sai Life Sciences",
+   "s": "Diagnostics & Research",
+   "c": -3.2,
+   "rs": 97,
+   "cap": "SC"
+  }
+ ],
+ "highs": 3,
+ "highsTop": [
+  {
+   "t": "ETERNAL",
+   "n": "ETERNAL LIMITED",
+   "s": "Internet Retail",
+   "c": 0.2,
+   "rs": 93,
+   "cap": "LC"
+  },
+  {
+   "t": "NYKAA",
+   "n": "FSN E-Commerce Ventures",
+   "s": "Internet Retail",
+   "c": 0.7,
+   "rs": 90,
+   "cap": "MC"
+  },
+  {
+   "t": "POLYMED",
+   "n": "Poly Medicure",
+   "s": "Medical Instruments & Supplies",
+   "c": 3.4,
+   "rs": 85,
+   "cap": "SC"
+  }
+ ],
+ "results": [],
+ "upcoming": [
+  {
+   "t": "DMART",
+   "n": "Avenue Supermarts",
+   "d": "2027-01-07",
+   "cap": "LC"
+  }
+ ],
+ "secTop": [
+  {
+   "n": "Auto",
+   "c": 0.51,
+   "g3": 3.35,
+   "trend": "Strong"
+  },
+  {
+   "n": "FMCG",
+   "c": 0.4,
+   "g3": 0.21,
+   "trend": "Rising"
+  },
+  {
+   "n": "Consumption",
+   "c": 0.23,
+   "g3": 4.77,
+   "trend": "Strong"
+  }
+ ],
+ "secLow": [
+  {
+   "n": "Realty",
+   "c": -0.97,
+   "g3": 2.81,
+   "trend": "Strong"
+  },
+  {
+   "n": "PSU Bank",
+   "c": -0.96,
+   "g3": 5.81,
+   "trend": "Strong"
+  },
+  {
+   "n": "Oil & Gas",
+   "c": -0.92,
+   "g3": -3.82,
+   "trend": "Weak"
+  }
+ ],
+ "secStrong": [
+  {
+   "n": "Pharma",
+   "c": -0.25,
+   "g3": 10.6,
+   "trend": "Strong"
+  },
+  {
+   "n": "Healthcare",
+   "c": -0.23,
+   "g3": 10.16,
+   "trend": "Strong"
+  },
+  {
+   "n": "Private Bank",
+   "c": 0.14,
+   "g3": 9.49,
+   "trend": "Strong"
+  }
+ ],
+ "ipos": []
+}
