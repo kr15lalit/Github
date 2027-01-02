@@ -1083,6 +1083,11 @@ def main():
         notes["intraday"] = notes["btst"] = "Intraday and BTST picks appear during market hours on trading days."
     swing_live = live and after_session
     pos = positional_picks(cands, bars, data, now, swing_live, market, v, strong, session)
+    # A stock already suggested on an earlier day (its positional record is still open) isn't suggested again
+    # while that record runs: the first suggestion and its levels stay the ones to follow.
+    already = {str(r.get("t")).upper() for r in open_recs.values()
+               if r.get("mode") == "positional" and str(r.get("date") or "") < str(now.date())}
+    pos = [c for c in pos if str(c.get("t")).upper() not in already]
     trades = [manage(p, data, bars, now) for p in positions] if data else []
 
     # journal: log new recommendations, score open ones, close those whose window has ended
