@@ -1549,3 +1549,35 @@ body.sec-mode #scards { display: none; }
 @media (max-width: 760px) { .stab-l { min-width: 92px; } .stab-l small { display: none; } }
 @media (min-width: 1000px) { #secExtra .rrg-list { display: grid; gap: 10px; align-content: start; } }
 body.sec-mode .foot { display: none !important; }
+
+/* ---- Blog (Jan 2027) ---- */
+.b-wrap { max-width: 760px; margin: 0 auto; padding: 24px 20px 40px; }
+.b-wrap h1 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 30px; line-height: 1.2; margin: 6px 0 8px; }
+.b-wrap h2 { font-size: 19px; margin: 28px 0 8px; }
+.b-wrap h3 { font-size: 15.5px; margin: 18px 0 6px; }
+.b-wrap p, .b-wrap li { font-size: 15.5px; line-height: 1.65; }
+.b-wrap .lede { font-size: 17px; }
+.b-crumb, .b-meta { font-size: 13px; color: var(--muted); margin: 0; }
+.b-crumb a { color: var(--brand); }
+.b-note { background: var(--amber-bg); border-radius: 10px; padding: 10px 12px; font-size: 14px !important; }
+.b-how { font-size: 13px !important; color: var(--muted); border-top: 1px solid var(--border); padding-top: 12px; margin-top: 28px; }
+.b-t { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+.b-t th, .b-t td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+.b-t th:first-child, .b-t td:first-child { text-align: left; }
+.b-t th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.b-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; }
+.b-cols h3 { margin-top: 4px; }
+.b-l { padding-left: 18px; margin: 6px 0; }
+.b-l small { color: var(--muted); }
+.b-post a, .b-wrap p a { color: var(--brand); }
+.b-pn { display: flex; justify-content: space-between; gap: 16px; margin-top: 30px; font-size: 14px; }
+.b-pn a { color: var(--brand); max-width: 48%; }
+.b-pn a:last-child { text-align: right; }
+.b-list { list-style: none; padding: 0; margin: 8px 0 20px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.b-list li + li { border-top: 1px solid var(--border); }
+.b-list a { display: grid; gap: 3px; padding: 13px 15px; color: var(--text); text-decoration: none; }
+.b-list a:hover { background: var(--neutral-bg); }
+.b-list small { color: var(--muted); font-size: 12px; }
+.b-list b { font-size: 15.5px; }
+.b-list span { font-size: 13.5px; color: var(--muted); }
+@media (max-width: 760px) { .b-wrap h1 { font-size: 25px; } .b-cols { grid-template-columns: 1fr; } }

@@ -19,7 +19,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: read
+  contents: write   # saves each day's blog post facts to archive/blog (outside kestrel/, so no redeploy)
   pages: write
   id-token: write
 
@@ -60,12 +60,25 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python kestrel/pipeline/analysis.py || echo "::warning::Analysis step failed; deploying without new analyses"
+      - name: Build the blog (daily market close from the fresh data, guides, sitemap)
+        if: steps.fresh.outputs.refresh != 'false'
+        run: python kestrel/pipeline/blog.py --archive archive/blog --site "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" || echo "::warning::Blog step failed; deploying without new posts"
       - uses: actions/configure-pages@v5
         if: steps.fresh.outputs.refresh != 'false'
       - uses: actions/upload-pages-artifact@v3
         if: steps.fresh.outputs.refresh != 'false'
         with:
           path: kestrel
+      - name: Save the blog post facts
+        if: steps.fresh.outputs.refresh != 'false'
+        run: |
+          git config user.name "kestrel-bot"
+          git config user.email "kestrel-bot@users.noreply.github.com"
+          git add archive/blog 2>/dev/null || exit 0
+          if git diff --cached --quiet; then echo "No new post"; exit 0; fi
+          git commit -q -m "Blog: market close $(ls archive/blog | tail -1 | cut -d. -f1)"
+          for i in 1 2 3 4; do git pull --rebase --autostash -q origin main && git push -q origin HEAD:main && exit 0; sleep $((i*10)); done
+          echo "::warning::Could not save the blog post facts"
 
   deploy:
     needs: build
