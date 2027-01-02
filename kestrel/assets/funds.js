@@ -188,13 +188,14 @@
     const list = F.map((f, i) => [f, i]).filter(([f]) => f.a === h);
     const idx = state.scheme != null && F[state.scheme] && F[state.scheme].a === h ? state.scheme : list[0][1];
     const f = F[idx];
+    const rsOf = (t) => (byT.get(t) || {}).rs ?? -1, byRs = (a, b) => rsOf(b) - rsOf(a);
     const chip = (t, c) => `<button type="button" class="chip" data-open="${esc(t)}">${esc(t)}${c != null ? ` <small class="${cls(c)}">${sgn(c)}</small>` : ""}</button>`;
     const blk = (title, items, fn, tone) => `<div class="ff-blk"><h4 class="${tone}">${title} <small>${items.length}</small></h4><div class="ff-chips">${items.length ? items.slice(0, 80).map(fn).join("") : '<span class="caption">None</span>'}</div></div>`;
     return `<p class="ff-help">Pick a fund house and a scheme to see what it bought and sold in ${monthName(funds.month)}.</p>
       <div class="ff-pick"><label class="field">Fund house<select id="ffHouse">${houses.map((x) => `<option ${x === h ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
       <label class="field">Scheme<select id="ffScheme">${list.map(([x, i]) => `<option value="${i}" ${i === idx ? "selected" : ""}>${esc(x.n)}</option>`).join("")}</select></label></div>
       <p class="caption">${esc(f.n)} holds ${f.h} stocks.${f.cmp ? "" : " Not in last month's file, so there are no changes to compare yet."}</p>
-      ${blk("New buys", f.new, (t) => chip(t), "pos")}${blk("Added to", f.add, ([t, c]) => chip(t, c), "pos")}${blk("Trimmed", f.trim, ([t, c]) => chip(t, c), "neg")}${blk("Sold out", f.exit, (t) => chip(t), "neg")}`;
+      ${blk("New buys", [...f.new].sort(byRs), (t) => chip(t), "pos")}${blk("Added to", f.add, ([t, c]) => chip(t, c), "pos")}${blk("Trimmed", f.trim, ([t, c]) => chip(t, c), "neg")}${blk("Sold out", [...f.exit].sort(byRs), (t) => chip(t), "neg")}`;
   }
   async function render() {
     renderTabs();

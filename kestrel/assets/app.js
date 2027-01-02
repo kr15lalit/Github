@@ -395,7 +395,7 @@
   // ---------- sector dashboards: money flow, CMF heatmap, RS leadership ----------
   const SEC_GROUPS = [["NSE sectors", [["idx", "Scorecard"], ["rrg", "Rotation chart"]]], ["Industries <small>(from our stocks)</small>", [["table", "Table"], ["flow", "Money flow"]]]];
   // ---------- sectoral indices (data/IN-sectoridx.json) ----------
-  let secIdx = null, secIdxSort = { k: "chg22", dir: -1 };
+  let secIdx = null, secIdxSort = { k: "chg66", dir: -1 };
   const loadSecIdx = () => secIdx || (secIdx = fetch(`data/${state.market}-sectoridx.json`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.json(); }).catch((e) => { secIdx = null; throw e; }));
   const idxTrend = (x) => x.stage2 >= 6 && x.emas[50] ? ["pos", "Uptrend"] : x.stage2 <= 2 && !x.emas[200] ? ["neg", "Downtrend"] : !x.emas[50] && x.emas[200] ? ["amber", "Pulling back"] : ["", "Mixed"];
   const relSpark = (v) => { if (!v || v.length < 5) return ""; const lo = Math.min(...v), hi = Math.max(...v), W = 90, H = 26; const pts = v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - ((x - lo) / (hi - lo || 1)) * (H - 4)).toFixed(1)}`).join(" "); const up = v[v.length - 1] >= v[0]; return `<svg class="rel-sp" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="var(${up ? "--pos" : "--neg"})" stroke-width="1.6" points="${pts}"/></svg>`; };
@@ -424,7 +424,7 @@
   function scoreHtml(j) {
     if (!j.bench || !j.rows[0] || !j.rows[0].gap) return secIdxTech(j);
     const all = j.rows.filter((x) => sc.kind === "all" || x.kind === sc.kind);
-    const changed = all.filter((x) => x.trend && x.trendPrev && x.trend !== x.trendPrev);
+    const changed = all.filter((x) => x.trend && x.trendPrev && x.trend !== x.trendPrev).sort((a, b) => (b.gap["3M"] ?? -1e9) - (a.gap["3M"] ?? -1e9));
     let rows = sc.trend === "all" ? all : sc.trend === "changed" ? changed : all.filter((x) => x.trend === sc.trend);
     const v = (x, k = sc.per) => sc.mode === "gap" ? x.gap[k] : x.ret[k];
     const key = (x, k) => k === "name" ? sName(x) : k === "trend" ? ["Weak", "Fading", "Rising", "Strong"].indexOf(x.trend) : k === "pe" ? x.peDev : k === "per" ? v(x) : k.startsWith("g") ? x.gap[k.slice(1)] : null;
@@ -537,14 +537,16 @@
       <text x="${W / 2}" y="${H - 8}" text-anchor="middle" class="al">Relative strength vs ${esc(j.benchmark || "market")} →</text>
       <text x="12" y="${H / 2}" transform="rotate(-90 12 ${H / 2})" text-anchor="middle" class="al">Momentum of relative strength →</text>
       ${tails}</svg>`;
+    const lastPt = (x) => x.rrg[x.rrg.length - 1];
+    const byRrg = (a, b) => lastPt(b)[0] - lastPt(a)[0] || lastPt(b)[1] - lastPt(a)[1];
     const groups = Object.keys(QUAD).map((q) => {
-      const xs = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) === q);
+      const xs = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) === q).sort(byRrg);
       // Weeks in the current quadrant, counted back along the tail.
       const wk = (x) => { let n = 0; for (let i = x.rrg.length - 1; i >= 0 && quadOf(x.rrg[i]) === q; i--) n++; return n; };
       return `<div class="rrg-q"><h4><span class="pill ${QUAD[q][1]}">${QUAD[q][0]}</span> <small>${esc(QUAD[q][2])}</small></h4>
         <div class="rrg-chips">${xs.length ? xs.map((x) => { const n = wk(x); return `<button type="button" class="chip" data-rrg="${esc(x.symbol)}" aria-pressed="${rrgOnly === x.symbol}">${esc(sName(x))} <small>${n >= x.rrg.length ? n + "+ wk" : n === 1 ? "new this week" : n + " wk"}</small></button>`; }).join("") : '<span class="caption">None</span>'}</div></div>`;
     }).join("");
-    const moved = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) !== quadOf(x.rrg[x.rrg.length - 2]));
+    const moved = rows.filter((x) => quadOf(x.rrg[x.rrg.length - 1]) !== quadOf(x.rrg[x.rrg.length - 2])).sort(byRrg);
     const kindSeg = kinds ? `<div class="sc-ctl"><div class="seg sm" role="group" aria-label="Which indices">${[["sector", "Sectors"], ["theme", "Themes"], ["all", "All"]].map(([k, l]) => `<button type="button" data-rrg-kind="${k}" aria-pressed="${rrgKind === k}">${l}</button>`).join("")}</div></div>` : "";
     const movedHtml = moved.length ? `<div class="sc-changed"><b>Moved this week</b>${moved.map((x) => { const a = QUAD[quadOf(x.rrg[x.rrg.length - 2])], b = QUAD[quadOf(x.rrg[x.rrg.length - 1])]; return `<button type="button" class="sc-mv" data-rrg="${esc(x.symbol)}">${esc(sName(x))} <span class="pill ${a[1]} soft">${a[0]}</span><span class="arr">→</span><span class="pill ${b[1]} soft">${b[0]}</span></button>`; }).join("")}</div>` : "";
     return kindSeg + `<div class="sec-help"><span>Right = stronger than the ${esc(j.benchmark || "market")} · Up = gaining strength · Sectors usually move clockwise. Tap a sector to see its 5-week path.</span><details class="how"><summary>How to read this</summary><p>Each dot is an NSE sector index. Across: its strength relative to the ${esc(j.benchmark || "market")}. Up and down: whether that relative strength is growing or shrinking. Sectors tend to travel clockwise: Improving → Leading → Weakening → Lagging. End-of-day data, updated each evening.</p></details></div>
