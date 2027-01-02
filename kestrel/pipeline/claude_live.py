@@ -745,12 +745,19 @@ def load_docs(folder):
     return out
 
 
-def new_recs(intra, btst, pos, now, v, market, known, open_pos=()):
-    """open_pos: stocks that already have an open positional record. A stock is logged as positional only once
-    while that record runs (and once per run even when both a pullback and a breakout confirm), so the Record
-    doesn't count the same move several times."""
+def same_setup(a, b):
+    """The same positional setup seen again (same kind, entry and stop within 0.5%), not a new one."""
+    close = lambda x, y: x and y and abs(float(x) - float(y)) <= 0.005 * abs(float(y))
+    return a.get("kind") == b.get("kind") and close(a.get("entry"), b.get("entry")) and close(a.get("stop"), b.get("stop"))
+
+
+def new_recs(intra, btst, pos, now, v, market, known, open_pos=None):
+    """open_pos: {stock: its open positional record}. One open positional record per stock: the same setup seen
+    again isn't logged twice; a NEW confirmed setup (other kind, or new levels) is logged and the old record is
+    closed as replaced (see replaced_by). At most one per stock per run, the best score first."""
     out = {}
-    pos_seen = {str(t).upper() for t in open_pos}
+    open_pos = {str(t).upper(): r for t, r in (open_pos or {}).items()}
+    pos_seen = set()
 
     def add(c, o, mode, fill, kind=None):
         rid = f"{now:%Y-%m-%d}_{mode}_{c['t']}" + (f"_{kind}" if kind else "")
@@ -770,14 +777,20 @@ def new_recs(intra, btst, pos, now, v, market, known, open_pos=()):
             if c["status"] == "ready":
                 add(c, c, "btst", c["entry"])
     for c in pos:
-        if str(c["t"]).upper() in pos_seen:
+        T = str(c["t"]).upper()
+        if T in pos_seen:
             continue
-        for o in c["options"]:
+        old = open_pos.get(T)
+        for o in sorted(c["options"], key=lambda o: -(o.get("score") or 0)):
             if o["status"] == "confirmed" and o.get("entry"):
+                if old and (same_setup(o, old) or str(old.get("date")) == str(now.date())):
+                    break                              # the open one is this setup, or was logged today: keep it
                 n0 = len(out)
                 add(c, o, "positional", o.get("close30") or o["entry"], o["kind"])
                 if len(out) > n0:
-                    pos_seen.add(str(c["t"]).upper())
+                    pos_seen.add(T)
+                    if old:
+                        out[list(out)[-1]]["replaces"] = old.get("id")
                     break
     return out
 
@@ -863,8 +876,11 @@ def score_rec(rec, data, bars, now):
     done_now = bool(fixed and trail_x) or complete
     at_day = str(pd.Timestamp(rec["at"]).date())
     if not done_now or (str(now.date()) == at_day and now.time() < dtime(15, 0)):
+        tx = trail_x[0] if trail_x else (last[0] if last else None)
         return None, {"nowR": round((last[0] - fill) / R, 2) if last else None, "hitT1": hit1,
-                      "last": r2(last[0]) if last else None}
+                      "last": r2(last[0]) if last else None,
+                      "mfeR": round((hi_all - fill) / R, 2), "maeR": round((lo_all - fill) / R, 2),
+                      "trailExit": r2(tx) if tx is not None else None, "trailR": round((tx - fill) / R, 2) if tx is not None else None}
     if last is None:
         return {"result": "nodata", "R": 0, "trailR": 0}, None
     fixed = fixed or ("time", last[0], last[1])
@@ -1083,16 +1099,12 @@ def main():
         notes["intraday"] = notes["btst"] = "Intraday and BTST picks appear during market hours on trading days."
     swing_live = live and after_session
     pos = positional_picks(cands, bars, data, now, swing_live, market, v, strong, session)
-    # A stock already suggested on an earlier day (its positional record is still open) isn't suggested again
-    # while that record runs: the first suggestion and its levels stay the ones to follow.
-    already = {str(r.get("t")).upper() for r in open_recs.values()
-               if r.get("mode") == "positional" and str(r.get("date") or "") < str(now.date())}
-    pos = [c for c in pos if str(c.get("t")).upper() not in already]
     trades = [manage(p, data, bars, now) for p in positions] if data else []
 
     # journal: log new recommendations, score open ones, close those whose window has ended
     fresh = new_recs(intra, btst, pos, now, v, market, set(open_recs),
-                     {r.get("t") for r in open_recs.values() if r.get("mode") == "positional"}) if live else {}
+                     {r.get("t"): {**r, "id": k} for k, r in open_recs.items() if r.get("mode") == "positional"}) if live else {}
+    replaced = {r["replaces"]: r["id"] for r in fresh.values() if r.get("replaces")}
     writes, journal, closed = [], [], []
     for rid, rec in sorted(open_recs.items()):
         if rec.get("mode") in ("opt", "optx", "opta", "optt"):
@@ -1104,6 +1116,12 @@ def main():
             outcome, progress = score_rec({**rec, "id": rid}, data, bars, now)
         except Exception as e:                                 # never let one bad entry block the run
             outcome, progress = None, {"note": f"scoring error: {e}"}
+        if not outcome and rid in replaced and progress and progress.get("last") is not None:
+            # a new confirmed setup on this stock replaces it: close it at the latest price
+            outcome = {"result": "replaced", "exit": progress["last"], "exitAt": now.strftime("%Y-%m-%d"), "R": progress.get("nowR") or 0,
+                       "trailExit": progress.get("trailExit", progress["last"]), "trailR": progress.get("trailR", progress.get("nowR") or 0),
+                       "hitT1": progress.get("hitT1"), "mfeR": progress.get("mfeR"), "maeR": progress.get("maeR"),
+                       "closedOn": str(now.date()), "replacedBy": replaced[rid]}
         if outcome:
             closed.append(rid)
             writes += [("set", "recs", rid, {**rec, "id": rid, **outcome}), ("delete", "open", rid, None)]
