@@ -201,10 +201,10 @@ def ipo_section(src, now, live_log=None):
     # the typical live miss (actual minus estimate), so a lasting lean in the model gets corrected.
     bias = {}
     for sme in (0, 1):
-        done = sorted((v for v in (live_log or {}).values() if int(v.get("sme") or 0) == sme and v.get("actual") is not None
+        done = sorted((v for v in (live_log or {}).values() if int(v.get("sme") or 0) == sme and v.get("actualOpen") is not None
                        and v.get("mid") is not None), key=lambda v: v.get("listed") or "")[-30:]
         if len(done) >= 15:
-            b = float(pd.Series([v["actual"] - v.get("raw", v["mid"]) for v in done]).median())
+            b = float(pd.Series([v["actualOpen"] - v.get("raw", v["mid"]) for v in done]).median())   # estimates target the open
             if abs(b) >= 1:
                 bias[sme] = (round(b / 2, 1), len(done))
     for i in sec["issues"]:
