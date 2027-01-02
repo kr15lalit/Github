@@ -7,3 +7,5 @@ data/intraday/
 .live/
 data/*-closes.json
 data/*-sectors.json
+blog/
+sitemap.xml
